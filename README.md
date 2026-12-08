@@ -2,7 +2,7 @@
 
 A VS Code extension that runs Claude Code, Codex, Cursor and Copilot agents across many repos from one window. Each agent works in its own git worktree, and every session is recorded locally.
 
-The spec is `vscode-metaharness.md`, one folder up from this repo. CLI verification results are in `docs/m0-capability-matrix.md`.
+The spec is `docs/spec.md`, and the remaining work is in `docs/BACKLOG.md`. CLI verification results are in `docs/m0-capability-matrix.md`.
 
 ## Status
 
@@ -12,7 +12,7 @@ The spec is `vscode-metaharness.md`, one folder up from this repo. CLI verificat
 | M1: foundation + Claude | **Built.** Registry, tree, chat panel, Supervisor (queue, caps, auto-resume, single-window lock, kill switch), worktrees, intent packets, transcripts, terminal mode |
 | M2: other adapters | Codex adapter written (needs its item events verified); Cursor and Copilot are placeholders |
 | M3: finish flows | **Built.** Finish → diff review → merge/discard (local), PR detection + 10-minute polling + cleanup (PR), worktree cleanup that never discards uncommitted work. Caps/queue/lock/kill switch/audit landed in M1 |
-| M4–M7 | Not started (Chief of Staff, summarizer, planning pane, release CI) |
+| M4–M7 | Not started (Chief of Staff, summarizer, planning pane, release CI); the reminders, to-dos and ▶ parts of M6 are built. Remaining work: docs/BACKLOG.md |
 
 ## Develop (macOS)
 
@@ -31,6 +31,24 @@ Open this folder in VS Code and press **F5** ("Run Meta-Harness") to start an Ex
     npm run sandbox -- --reset  # start over with no projects or runs
 
 This opens a separate VS Code window, with a green title bar, that uses its own profile and its own Meta-Harness home (~/MetaHarness-sandbox), so it never touches your normal window or ~/MetaHarness. It includes two small demo repos (notes-app and unit-convert), each with task ideas in its README. Agents are the real CLIs on your PATH.
+
+## Work on it live in your own VS Code
+
+    npm run dev:link   # your installed Meta-Harness now runs from this folder
+    npm run watch      # rebuild on every save
+
+Reload the VS Code window once after linking. From then on, saving a change to the panels (webview/) redraws the Workspace sidebar and any open chats on its own, with no reload. If the background code (src/) changes, VS Code shows a "Reload Window" prompt instead. `npm run dev:link -- --unlink` puts things back, after which you reinstall the VSIX.
+
+## Building Meta-Harness with Meta-Harness
+
+The remaining work is listed in docs/BACKLOG.md as packages (WP-01, WP-02, …), each sized for one agent task. The spec is docs/spec.md, and agents follow AGENTS.md.
+
+1. Register this repo as a project (default agent Claude Code, "Review & merge here").
+2. Each package that's ready has a to-do in Reminders. Press ▶ to start it. The agent works in its own worktree and commits there.
+3. When it's ready, use Finish → review the diff → Merge. The merge lands in this checkout, and `npm run watch` rebuilds it, so the panes update live. If the background code changed, VS Code asks you to reload.
+4. Keep this checkout clean (commit your own edits), because Merge refuses to run on a dirty checkout.
+
+If a merged change breaks the copy of Meta-Harness you're running, go back to the packaged build with `npm run dev:link -- --unlink` and then `code --install-extension metaharness-0.1.0.vsix --force`, and fix forward from the sandbox.
 
 ## Install on another machine (e.g. the Windows work computer)
 

@@ -1,11 +1,11 @@
-import { GLASS_CSS } from './glass';
+import { scope } from './bridge';
 
-// Chat panel: one conversation with one agent, in the shared glass language (glass.ts).
-export const CSS =
-  GLASS_CSS +
-  `
-body { font-size: 13.5px; }
-header.glass { position: sticky; top: 10px; z-index: 3; margin: 10px auto 0; max-width: 860px; width: calc(100% - 24px); padding: 14px 18px 12px; background: var(--pane-strong); }
+// Chat: one conversation with one agent, in the shared glass language (glass.ts). The pane
+// scrolls on its own (header and composer stay put), so it works as a whole page, a side-bar
+// section or one pane of a Meta-Harness tab; narrow widths tighten via a container query.
+const CSS = `
+.chat { height: 100%; display: flex; flex-direction: column; font-size: 13.5px; container-type: inline-size; position: relative; }
+header.glass { flex: none; z-index: 3; margin: 10px auto 0; max-width: 860px; width: calc(100% - 24px); padding: 14px 18px 12px; background: var(--pane-strong); }
 .title { font-family: var(--serif); font-size: 21px; font-weight: 500; line-height: 1.2; letter-spacing: -0.01em; }
 .packet { font-family: var(--mono); font-size: 12px; color: var(--lichen); margin-right: 6px; vertical-align: 2px; }
 .sub { color: var(--lichen); margin-top: 3px; font-size: 12px; }
@@ -16,7 +16,8 @@ header.glass { position: sticky; top: 10px; z-index: 3; margin: 10px auto 0; max
 .debug input { width: auto; }
 header .notice { margin-top: 10px; cursor: pointer; }
 
-main { max-width: 860px; margin: 0 auto; padding: 18px 24px 170px; }
+main { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 24px 16px; }
+.thread { max-width: 860px; margin: 0 auto; }
 .msg { margin: 14px 0; line-height: 1.6; white-space: pre-wrap; word-wrap: break-word; }
 .msg.assistant { padding: 2px 2px; }
 .msg.user { margin-left: auto; max-width: 78%; width: fit-content; padding: 10px 14px; border-radius: 16px 16px 4px 16px; background: rgba(47, 107, 79, 0.1); border: 1px solid rgba(47, 107, 79, 0.16); }
@@ -42,10 +43,35 @@ code { font-family: var(--mono); font-size: 0.92em; background: rgba(47, 107, 79
 .working { display: flex; align-items: center; gap: 8px; color: var(--live); font-weight: 600; font-size: 12px; margin: 14px 0; }
 .debugline { color: var(--lichen); font-family: var(--mono); font-size: 11px; margin: 2px 0; white-space: pre-wrap; }
 
-footer.glass { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); width: calc(100% - 24px); max-width: 860px; display: flex; gap: 10px; align-items: flex-end; padding: 10px; background: var(--pane-strong); border-radius: 18px; }
+footer.glass { flex: none; margin: 0 auto 12px; width: calc(100% - 24px); max-width: 860px; display: flex; gap: 10px; align-items: flex-end; padding: 10px; background: var(--pane-strong); border-radius: 18px; }
 footer textarea { flex: 1; min-height: 46px; max-height: 220px; border: none; background: transparent; padding: 8px 10px; }
 footer textarea:focus-visible { outline: none; }
 footer:focus-within { border-color: rgba(47, 107, 79, 0.4); }
 footer button { padding: 7px 18px; }
 .empty { padding: 24px; color: var(--lichen); }
+
+.docked-top { display: flex; gap: 4px; align-items: center; }
+.picker { flex: 1; min-width: 0; font-family: var(--serif); font-size: 15px; font-weight: 500; border: none; background: transparent; padding: 4px 4px; color: var(--moss); text-overflow: ellipsis; }
+.picker:hover { background: rgba(255, 255, 255, 0.5); }
+.docked-empty { padding: 18px 16px; color: var(--lichen); line-height: 1.5; }
+.docked-empty .picker { margin-top: 8px; width: 100%; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.6); }
 `;
+
+// Narrow (side bar, or a slim pane): tighter everything.
+const NARROW = `
+@container (max-width: 520px) {
+  .chat header.glass { margin: 6px 8px 0; width: auto; padding: 8px 10px 10px; }
+  .chat .title { font-size: 16px; }
+  .chat .sub { margin-top: 6px; font-size: 11.5px; }
+  .chat .actions { margin-top: 8px; gap: 4px; }
+  .chat .actions button { padding: 3px 10px; font-size: 12px; }
+  .chat main { padding: 4px 12px 10px; }
+  .chat .msg { margin: 10px 0; font-size: 13px; }
+  .chat .msg.user { max-width: 90%; }
+  .chat footer.glass { margin: 0 8px 8px; width: auto; padding: 6px; gap: 6px; border-radius: 14px; }
+  .chat footer textarea { min-height: 38px; padding: 6px 8px; }
+  .chat footer button { padding: 6px 12px; }
+}
+`;
+
+export const CHAT_CSS = scope(CSS, '.chat') + NARROW;

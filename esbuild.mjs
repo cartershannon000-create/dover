@@ -17,8 +17,10 @@ const builds = [
     external: ['vscode'],
   },
   ...[
-    ['webview/main.tsx', 'dist/webview.js'],
-    ['webview/workspace.tsx', 'dist/workspace.js'],
+    ['webview/entries/chat.tsx', 'dist/webview.js'],
+    ['webview/entries/workspace.tsx', 'dist/workspace.js'],
+    ['webview/entries/reminders.tsx', 'dist/reminders.js'],
+    ['webview/entries/app.tsx', 'dist/app.js'],
   ].map(([entry, outfile]) => ({
     ...common,
     entryPoints: [entry],

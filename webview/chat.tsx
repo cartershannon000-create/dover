@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
-import type { FromWebview, RunCommand, ToWebview } from '../src/ui/chatPanel';
+import type { FromWebview, RunChoice, RunCommand, ToWebview } from '../src/ui/chatPanel';
 import type { HarnessEvent, RunRecord, RunStatus } from '../src/core/types';
+import { channel } from './bridge';
 import { STATUS_LOOK, OUTCOME_WORD } from './glass';
-import { CSS } from './styles';
 
-declare function acquireVsCodeApi(): { postMessage(msg: FromWebview): void };
-const vscode = acquireVsCodeApi();
+const ch = channel<ToWebview, FromWebview>('chat');
+
+/** Show another task in this page's Chat (docked surfaces only). */
+export const selectRun = (runId: string) => ch.post({ type: 'select', runId });
 
 const CAN_SEND: RunStatus[] = ['idle', 'interrupted', 'stalled', 'failed', 'review', 'pr_open'];
 const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
@@ -14,46 +15,61 @@ const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
 type ToolCall = Extract<HarnessEvent, { t: 'tool_call' }>;
 type ToolResult = Extract<HarnessEvent, { t: 'tool_result' }>;
 
-function App() {
+/**
+ * One conversation with one agent. `docked` (side bar or Meta-Harness tab) adds a task picker
+ * and a pop-out button; an editor tab for a single run has neither.
+ */
+export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; savedRunId?: string; onRunChange?: (runId?: string) => void }) {
   const [run, setRun] = useState<RunRecord>();
   const [events, setEvents] = useState<HarnessEvent[]>([]);
   const [meta, setMeta] = useState({ projectName: '', agentLabel: '', readOnly: false });
   const [draft, setDraft] = useState('');
   const [showDebug, setShowDebug] = useState(false);
   const [banner, setBanner] = useState<string>();
-  const bottom = useRef<HTMLDivElement>(null);
+  const [empty, setEmpty] = useState(false);
+  const [choices, setChoices] = useState<RunChoice[]>([]);
+  const scroller = useRef<HTMLElement>(null);
   const stick = useRef(true);
 
   useEffect(() => {
-    const onMsg = (e: MessageEvent<ToWebview>) => {
-      const m = e.data;
+    const off = ch.listen((m) => {
       if (m.type === 'init') {
+        setEmpty(false);
+        setBanner(undefined);
+        stick.current = true;
         setRun(m.run);
         setEvents(m.events);
         setMeta({ projectName: m.projectName, agentLabel: m.agentLabel, readOnly: m.readOnly });
+        onRunChange?.(m.run.runId);
       } else if (m.type === 'event') {
         setEvents((prev) => (prev.some((p) => p.seq === m.ev.seq) ? prev : [...prev, m.ev]));
       } else if (m.type === 'run') {
-        setRun(m.run);
+        setRun((prev) => (prev && prev.runId !== m.run.runId ? prev : m.run));
+      } else if (m.type === 'empty') {
+        setRun(undefined);
+        setEvents([]);
+        setEmpty(true);
+        onRunChange?.(undefined);
+      } else if (m.type === 'choices') {
+        setChoices(m.runs);
       } else if (m.type === 'error') {
         setBanner(m.message);
       }
-    };
-    window.addEventListener('message', onMsg);
-    vscode.postMessage({ type: 'ready' });
-    const onScroll = () => {
-      stick.current = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
-    };
-    window.addEventListener('scroll', onScroll);
-    return () => {
-      window.removeEventListener('message', onMsg);
-      window.removeEventListener('scroll', onScroll);
-    };
+    });
+    ch.post({ type: 'ready', runId: savedRunId });
+    return off;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Follow new output unless the reader has scrolled up.
   useLayoutEffect(() => {
-    if (stick.current) bottom.current?.scrollIntoView();
-  }, [events]);
+    const el = scroller.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [events, run?.runId]);
+  const onScroll = () => {
+    const el = scroller.current;
+    if (el) stick.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 80;
+  };
 
   const results = useMemo(() => {
     const m = new Map<string, ToolResult>();
@@ -61,24 +77,46 @@ function App() {
     return m;
   }, [events]);
 
-  if (!run) return <div className="empty">Loading…</div>;
+  if (!run) {
+    return (
+      <div className="chat">
+        {!empty ? (
+          <div className="empty">Loading…</div>
+        ) : (
+          <div className="docked-empty">
+            <p>Open a task in Workspace to talk with its agent here.</p>
+            {choices.length > 0 && <Picker choices={choices} />}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const canSend = !meta.readOnly && CAN_SEND.includes(run.status) && !run.worktreeRemoved;
   const active = ACTIVE.includes(run.status);
   const send = () => {
     if (!draft.trim() || !canSend) return;
-    vscode.postMessage({ type: 'send', text: draft });
+    ch.post({ type: 'send', text: draft });
     setDraft('');
     setBanner(undefined);
     stick.current = true;
   };
 
   return (
-    <>
+    <div className="chat">
       <header className="glass">
-        <div className="title">
-          <span className="packet">{run.packetId}</span> {run.title}
-        </div>
+        {docked ? (
+          <div className="docked-top">
+            <Picker choices={choices} current={run} />
+            <button className="quiet" title="Open this chat in an editor tab" aria-label="Open in editor" onClick={() => ch.post({ type: 'popOut' })}>
+              ↗
+            </button>
+          </div>
+        ) : (
+          <div className="title">
+            <span className="packet">{run.packetId}</span> {run.title}
+          </div>
+        )}
         <div className="sub">
           {meta.projectName} · {meta.agentLabel}
           {run.model ? ` ${run.model}` : ''} · <code>{run.branch}</code>
@@ -101,7 +139,8 @@ function App() {
         )}
       </header>
 
-      <main>
+      <main ref={scroller} onScroll={onScroll}>
+        <div className="thread">
         {events.map((e) => (
           <EventView key={e.seq} ev={e} results={results} showDebug={showDebug} />
         ))}
@@ -110,7 +149,7 @@ function App() {
             <span className="dot live" aria-hidden="true" /> Working…
           </div>
         )}
-        <div ref={bottom} />
+        </div>
       </main>
 
       <footer className="glass">
@@ -130,11 +169,31 @@ function App() {
           Send
         </button>
       </footer>
-    </>
+    </div>
   );
 }
 
-const cmd = (command: RunCommand) => vscode.postMessage({ type: 'command', command });
+/** Docked only: switch which task the Chat section shows. */
+function Picker({ choices, current }: { choices: RunChoice[]; current?: RunRecord }) {
+  const list = current && !choices.some((c) => c.runId === current.runId) ? [{ runId: current.runId, label: current.title, status: current.status }, ...choices] : choices;
+  return (
+    <select
+      className="picker"
+      aria-label="Task"
+      value={current?.runId ?? ''}
+      onChange={(e) => e.target.value && ch.post({ type: 'select', runId: e.target.value })}
+    >
+      {!current && <option value="">Choose a task…</option>}
+      {list.map((c) => (
+        <option key={c.runId} value={c.runId}>
+          {c.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+const cmd = (command: RunCommand) => ch.post({ type: 'command', command });
 
 function Btn({ c, label, primary, title }: { c: RunCommand; label: string; primary?: boolean; title?: string }) {
   return (
@@ -257,8 +316,3 @@ function RichText({ text }: { text: string }) {
 }
 
 const fmt = (n?: number) => (n === undefined ? '–' : n.toLocaleString());
-
-const style = document.createElement('style');
-style.textContent = CSS;
-document.head.appendChild(style);
-createRoot(document.getElementById('root')!).render(<App />);

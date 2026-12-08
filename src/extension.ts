@@ -13,6 +13,11 @@ import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, Project, RunRecord
 import { ChatPanels } from './ui/chatPanel';
 import { registerGitContent } from './ui/diffReview';
 import { finishCommands } from './ui/finishFlow';
+import { startLiveReload } from './ui/liveReload';
+import { RemindersRequest, RemindersView } from './ui/remindersView';
+import { AppPanels } from './ui/appPanel';
+import { Port, StateHub } from './ui/hub';
+import { TodoStore } from './core/todos';
 import { AgentInfo, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
@@ -25,6 +30,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const registry = new ProjectRegistry(paths);
   const state = new StateStore(paths);
   const audit = new AuditLog(paths);
+  const todos = new TodoStore(paths);
 
   // One window owns the supervisor; others are read-only (spec §4.4).
   const lock = new SupervisorLock(paths.lockFile, `${vscode.env.sessionId}:${process.pid}`);
@@ -114,7 +120,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     );
     for (const f of found) out.info(`${f.kind}: ${JSON.stringify(f)}`);
     agentInfo = found;
-    workspace.refresh();
+    workspaceHub.refresh();
     return found;
   };
 
@@ -128,8 +134,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     }
   };
 
-  const workspace = new WorkspaceView(
-    ctx.extensionUri,
+  // Workspace and Reminders state, shared by the side-bar sections and every Meta-Harness tab.
+  const workspaceHub = new StateHub<WorkspaceRequest>(
     () => ({
       projects: registry.list().map((p) => ({ ...p, runs: sup.runs(p.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) })),
       agents: agentInfo,
@@ -137,14 +143,44 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       readOnly: sup.readOnly,
       canTakeOver: sup.readOnly && ownerGone(),
     }),
-    (r) => handleWorkspace(r),
+    (r, from) => handleWorkspace(r, from),
   );
+  const workspace = new WorkspaceView(ctx.extensionUri, workspaceHub);
   ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(WorkspaceView.id, workspace, { webviewOptions: { retainContextWhenHidden: true } }));
-  registry.on('change', () => workspace.refresh());
-  sup.on('change', () => workspace.refresh());
+  registry.on('change', () => workspaceHub.refresh());
+  ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(ChatPanels.viewId, panels, { webviewOptions: { retainContextWhenHidden: true } }));
+
+  const remindersHub = new StateHub<RemindersRequest>(
+    () => ({
+      todos: todos.list().map((t) => ({ ...t, runStatus: t.runId ? sup.get(t.runId)?.status : undefined })),
+      projects: registry.list().map((p) => ({ id: p.id, name: p.name })),
+      readOnly: sup.readOnly,
+    }),
+    (r) => handleReminders(r),
+  );
+  const reminders = new RemindersView(ctx.extensionUri, remindersHub);
+  ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(RemindersView.id, reminders, { webviewOptions: { retainContextWhenHidden: true } }));
+  const updateReminderBadge = () => reminders.setBadge(todos.list().filter((t) => !t.done && t.due && Date.parse(t.due) <= Date.now()).length);
+  todos.on('change', () => (remindersHub.refresh(), updateReminderBadge()));
+  registry.on('change', () => remindersHub.refresh());
+  sup.on('change', () => remindersHub.refresh());
+
+  // Meta-Harness tabs (any number, in any editor group; restored after a reload).
+  const tabs = new AppPanels(ctx.extensionUri, { workspace: workspaceHub, reminders: remindersHub, chat: panels });
+  panels.openTab = (runId) => tabs.create(runId);
+  ctx.subscriptions.push(vscode.window.registerWebviewPanelSerializer(AppPanels.viewType, tabs));
+
+  startLiveReload(ctx, {
+    workspace: () => workspace.reload(),
+    chat: () => panels.reload(),
+    reminders: () => reminders.reload(),
+    app: () => tabs.reload(),
+    log: (m) => out.info(m),
+  });
+  sup.on('change', () => workspaceHub.refresh());
   void detectAgents();
   if (sup.readOnly) {
-    const t = setInterval(() => workspace.refresh(), 5000);
+    const t = setInterval(() => workspaceHub.refresh(), 5000);
     ctx.subscriptions.push({ dispose: () => clearInterval(t) });
   }
 
@@ -185,7 +221,68 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     return project;
   };
 
-  const handleWorkspace = async (r: WorkspaceRequest): Promise<unknown> => {
+  const startTodo = async (id: string) => {
+    const todo = todos.get(id);
+    if (!todo) throw new Error('That to-do no longer exists.');
+    const project = todo.projectId ? registry.get(todo.projectId) : undefined;
+    if (!project) throw new Error('Pick a project for this to-do first, so an agent knows where to work.');
+    const title = todo.text.length > 60 ? `${todo.text.slice(0, 57)}…` : todo.text;
+    const run = await sup.createRun({ projectId: project.id, agent: project.defaultAgent, title, prompt: todo.text });
+    todos.update(id, { runId: run.runId });
+    return run.runId;
+  };
+
+  const handleReminders = async (r: RemindersRequest): Promise<unknown> => {
+    switch (r.action) {
+      case 'add':
+        return todos.add({ text: r.text, projectId: r.projectId, due: r.due });
+      case 'update':
+        return todos.update(r.id, r.patch);
+      case 'remove':
+        return todos.remove(r.id);
+      case 'start':
+        return startTodo(r.id);
+      case 'openRun':
+        return panels.open(r.runId);
+    }
+  };
+
+  // Reminders pop up as notifications in the window that runs agents (one window, so once).
+  // Ones that came due while VS Code was closed are summed up in one message (spec §4.13).
+  const SNOOZE_MS = 10 * 60_000;
+  const notify = async (id: string) => {
+    const todo = todos.get(id);
+    if (!todo) return;
+    const actions = ['Done', 'Snooze 10 min', ...(todo.projectId && !todo.runId && !sup.readOnly ? ['Start task'] : [])];
+    const pick = await vscode.window.showInformationMessage(`Reminder: ${todo.text}`, ...actions);
+    try {
+      if (pick === 'Done') todos.update(id, { done: true });
+      else if (pick === 'Snooze 10 min') todos.update(id, { due: new Date(Date.now() + SNOOZE_MS).toISOString() });
+      else if (pick === 'Start task') panels.open(await startTodo(id));
+    } catch (err) {
+      void vscode.window.showErrorMessage((err as Error).message);
+    }
+  };
+  const tickReminders = (startup: boolean) => {
+    todos.reloadIfChanged();
+    updateReminderBadge();
+    if (sup.readOnly) return;
+    const due = todos.due();
+    if (!due.length) return;
+    todos.markNotified(due.map((t) => t.id));
+    const missed = startup ? due.filter((t) => Date.parse(t.due!) < Date.now() - 2 * 60_000) : [];
+    if (missed.length > 1) {
+      void vscode.window
+        .showInformationMessage(`${missed.length} reminders came due while VS Code was closed.`, 'Show reminders')
+        .then((pick) => pick && vscode.commands.executeCommand(`${RemindersView.id}.focus`));
+    }
+    for (const t of due) if (!(missed.length > 1 && missed.includes(t))) void notify(t.id);
+  };
+  tickReminders(true);
+  const reminderTimer = setInterval(() => tickReminders(false), 30_000);
+  ctx.subscriptions.push({ dispose: () => clearInterval(reminderTimer) });
+
+  const handleWorkspace = async (r: WorkspaceRequest, from?: Port): Promise<unknown> => {
     switch (r.action) {
       case 'browse': {
         const picked = await vscode.window.showOpenDialog({
@@ -202,12 +299,12 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       case 'removeProject':
         return vscode.commands.executeCommand('metaharness.removeProject', r.projectId);
       case 'newRun': {
+        // The page opens the new task itself (in its own Chat pane, or via openRun from the side bar).
         const run = await sup.createRun({ projectId: r.projectId, agent: r.agent, title: r.title, prompt: r.prompt });
-        panels.open(run.runId);
-        return;
+        return run.runId;
       }
       case 'openRun':
-        panels.open(r.runId);
+        panels.open(r.runId, from?.kind === 'sidebar' ? 'sidebar' : undefined);
         return;
       case 'runCommand':
         return vscode.commands.executeCommand(`metaharness.${r.command}`, r.runId);
@@ -405,8 +502,12 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     state.reload();
     await detectAgents();
   });
-  reg('metaharness.focus', () => vscode.commands.executeCommand(`${WorkspaceView.id}.focus`));
-  if (cfg().get<boolean>('revealOnStartup')) void vscode.commands.executeCommand(`${WorkspaceView.id}.focus`);
+  reg('metaharness.focus', () => tabs.open());
+  reg('metaharness.open', () => tabs.open());
+  reg('metaharness.openNewTab', () => tabs.create());
+  reg('metaharness.openSidebar', () => vscode.commands.executeCommand(`${WorkspaceView.id}.focus`));
+  // After VS Code has restored any Meta-Harness tabs, so a restored tab isn't doubled.
+  if (cfg().get<boolean>('revealOnStartup')) setTimeout(() => tabs.count === 0 && tabs.open(), 1500);
   reg('metaharness.showAuth', async () => {
     clearResolveCache();
     const results = await Promise.all(AGENT_KINDS.map(async (k) => ({ k, d: await adapters[k].detect() })));

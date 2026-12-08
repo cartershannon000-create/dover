@@ -14,11 +14,12 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "onStartupFinished"
+    "onStartupFinished",
+    "onWebviewPanel:metaharness.app"
   ],
   "contributes": {
     "viewsContainers": {
-      "activitybar": [
+      "secondarySidebar": [
         {
           "id": "metaharness",
           "title": "Meta-Harness",
@@ -32,10 +33,37 @@
           "type": "webview",
           "id": "metaharness.workspace",
           "name": "Workspace"
+        },
+        {
+          "type": "webview",
+          "id": "metaharness.chat",
+          "name": "Chat"
+        },
+        {
+          "type": "webview",
+          "id": "metaharness.reminders",
+          "name": "Reminders"
         }
       ]
     },
     "commands": [
+      {
+        "command": "metaharness.open",
+        "title": "Open",
+        "category": "Meta-Harness",
+        "icon": { "light": "media/icon-light.svg", "dark": "media/icon-dark.svg" }
+      },
+      {
+        "command": "metaharness.openNewTab",
+        "title": "Open in New Tab",
+        "category": "Meta-Harness",
+        "icon": { "light": "media/icon-light.svg", "dark": "media/icon-dark.svg" }
+      },
+      {
+        "command": "metaharness.openSidebar",
+        "title": "Show in Side Bar",
+        "category": "Meta-Harness"
+      },
       {
         "command": "metaharness.addProject",
         "title": "Add Project",
@@ -164,6 +192,12 @@
       }
     ],
     "menus": {
+      "editor/title": [
+        {
+          "command": "metaharness.openNewTab",
+          "group": "navigation@100"
+        }
+      ],
       "view/title": [
         {
           "command": "metaharness.refresh",
@@ -308,6 +342,7 @@
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p . --noEmit",
     "sandbox": "bash scripts/sandbox.sh",
+    "dev:link": "bash scripts/dev-link.sh",
     "test": "vitest run",
     "package": "npm run build -- --production && vsce package --no-dependencies --allow-missing-repository --skip-license"
   },

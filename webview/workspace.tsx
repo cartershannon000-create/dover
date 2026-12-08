@@ -1,44 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import type { AgentKind, FinishMode, Project, RunRecord, RunStatus } from '../src/core/types';
 import type { RunCommand } from '../src/ui/chatPanel';
-import type { AgentInfo, FromWorkspace, ToWorkspace, WorkspaceRequest, WorkspaceSnapshot } from '../src/ui/workspaceView';
-import { GLASS_CSS, OUTCOME_WORD, STATUS_LOOK } from './glass';
+import type { AgentInfo, ToWorkspace, WorkspaceRequest, WorkspaceSnapshot } from '../src/ui/workspaceView';
+import { channel, requester, scope } from './bridge';
+import { OUTCOME_WORD, STATUS_LOOK } from './glass';
 
-declare function acquireVsCodeApi(): { postMessage(msg: FromWorkspace): void };
-const vscode = acquireVsCodeApi();
+const ch = channel<ToWorkspace, unknown>('workspace');
+const req = requester<WorkspaceRequest>(ch);
 
-// ---- request/response over postMessage
-let nextId = 1;
-const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
-function req<T = unknown>(r: WorkspaceRequest): Promise<T> {
-  const id = nextId++;
-  vscode.postMessage({ type: 'req', id, req: r });
-  return new Promise<T>((resolve, reject) => pending.set(id, { resolve: resolve as (v: unknown) => void, reject }));
-}
+/** How a task opens: in a Meta-Harness tab, its own Chat pane; in the side bar, via the extension. */
+export const OpenRun = createContext<(runId: string) => void>((runId) => void req({ action: 'openRun', runId }));
 
 const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
 const FINISHED: RunStatus[] = ['done', 'cancelled'];
 type ProjectWithRuns = Project & { runs: RunRecord[] };
 
-function App() {
+export function WorkspaceApp() {
   const [s, setS] = useState<WorkspaceSnapshot>();
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
-    const onMsg = (e: MessageEvent<ToWorkspace>) => {
-      const m = e.data;
-      if (m.type === 'state') setS(m.state);
-      else if (m.type === 'res') {
-        const p = pending.get(m.id);
-        pending.delete(m.id);
-        if (m.ok) p?.resolve(m.value);
-        else p?.reject(new Error(m.error ?? 'Something went wrong'));
-      }
-    };
-    window.addEventListener('message', onMsg);
-    vscode.postMessage({ type: 'ready' });
-    return () => window.removeEventListener('message', onMsg);
+    const off = ch.listen((m) => m.type === 'state' && setS(m.state));
+    ch.post({ type: 'ready' });
+    return off;
   }, []);
 
   if (!s) return null;
@@ -52,7 +36,6 @@ function App() {
     <div className="ws">
       <header className="ws-head">
         <div>
-          <h1>Workspace</h1>
           <p className="pulse-line">
             {working ? <span className="live-word">{working} working</span> : <span className="muted">No agents working</span>}
             {queued ? <span className="muted"> · {queued} queued</span> : null}
@@ -220,7 +203,8 @@ function RunRow({ r, agents, readOnly, onError }: { r: RunRecord; agents: AgentI
   const label = (r.outcome && OUTCOME_WORD[r.outcome]) || word;
   const step = readOnly ? undefined : nextStep(r);
   const agent = agents?.find((a) => a.kind === r.agent)?.label ?? r.agent;
-  const openChat = () => req({ action: 'openRun', runId: r.runId });
+  const openRun = useContext(OpenRun);
+  const openChat = () => openRun(r.runId);
   return (
     <li
       className={`run s-${r.status}`}
@@ -359,6 +343,7 @@ function NewTask({ p, agents, onDone }: { p: Project; agents: AgentInfo[] | null
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const titleRef = useRef<HTMLInputElement>(null);
+  const openRun = useContext(OpenRun);
   useEffect(() => titleRef.current?.focus(), []);
 
   const submit = async () => {
@@ -366,8 +351,9 @@ function NewTask({ p, agents, onDone }: { p: Project; agents: AgentInfo[] | null
     setBusy(true);
     setError(undefined);
     try {
-      await req({ action: 'newRun', projectId: p.id, title: title.trim(), prompt: prompt.trim(), agent });
+      const runId = await req<string>({ action: 'newRun', projectId: p.id, title: title.trim(), prompt: prompt.trim(), agent });
       onDone();
+      openRun(runId);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -461,7 +447,8 @@ const CSS = `
 .ws { padding: 14px 12px 24px; display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
 .ws-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 2px 4px; }
 .ws-head h1 { font-size: 22px; line-height: 1.15; }
-.pulse-line { margin: 3px 0 0; font-size: 12px; }
+.pulse-line { margin: 5px 0 0; font-size: 12px; }
+.pulse-line > span { white-space: nowrap; }
 .live-word { color: var(--live); font-weight: 600; }
 .needs { color: var(--waiting); font-weight: 600; }
 .head-actions { display: flex; gap: 2px; margin-top: 2px; }
@@ -513,7 +500,4 @@ button { white-space: nowrap; }
 .agent-name { font-weight: 500; min-width: 58px; }
 `;
 
-const style = document.createElement('style');
-style.textContent = GLASS_CSS + CSS;
-document.head.appendChild(style);
-createRoot(document.getElementById('root')!).render(<App />);
+export const WORKSPACE_CSS = scope(CSS, '.ws');

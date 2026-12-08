@@ -1,0 +1,195 @@
+# Backlog
+
+These are the remaining work for Meta-Harness, split into work packages that each fit one agent task. Each package starts from a to-do in the Meta-Harness Reminders pane (▶), runs in its own worktree, and is merged after review. Packages are listed roughly in build order. A package's **Needs** line names the packages that have to land first.
+
+**Status values:**
+- **Ready:** can start now.
+- **Blocked (owner):** needs something only the owner can do, such as an install, a login or a decision.
+- **Done:** built. Leave the section in place and add a one-line "As built" note.
+
+Every package also has to meet the house rules in `AGENTS.md`:
+- `npm run typecheck`, `npm test` and `npm run build` pass.
+- New core logic has unit tests.
+- When the package is done, the README Status table and `docs/spec.md` are updated.
+
+---
+
+## WP-01 Preview harness for the panes · Ready
+
+**Why:** agents (and the owner) need to see UI changes without launching VS Code.
+
+**Build:**
+- `npm run preview` renders each page to PNG with mock data, using headless Chrome (find it on macOS and Windows, or honour `CHROME_PATH`).
+- Pages to cover: the Meta-Harness tab (`dist/app.js`) at 1400, 900 and 520 px wide; the side-bar Workspace, Chat and Reminders at 340 px; and the empty states.
+- Mock data lives in `scripts/preview/fixtures.ts`, typed against the real message types (`ToWorkspace`, `ToWebview`, `ToReminders`), so it breaks when the protocol changes.
+- A mock `acquireVsCodeApi` answers `ready` on each channel.
+- Output goes to `preview-out/` (gitignored).
+
+**Done when:** one command writes the PNGs; a fixture with a type error fails `npm run typecheck`; and the README gains a short "Preview the UI" section.
+
+## WP-02 Pick up registry and state changes from other windows · Ready
+
+**Why:** `projects.json` and `state.json` are only read at activation or on Refresh. A read-only window, or an edit by hand, goes stale.
+
+**Build:**
+- Watch both files (debounced `fs.watch`, with polling as a fallback on network drives).
+- Reload when the file's mtime changes and the write wasn't our own (the same pattern as `TodoStore.reloadIfChanged`).
+- Push the new state to every page.
+
+**Done when:** unit tests show that a write by another `ProjectRegistry` instance is picked up, and that our own writes don't cause a reload loop.
+
+## WP-03 Codex adapter: verify item events (M2) · Ready
+
+**Why:** the Codex adapter was written from the documentation. Its event parsing hasn't been checked against real `codex exec --json` output (README, M0 matrix).
+
+**Build:**
+- Record real `codex exec --json` output to fixtures under `test/fixtures/codex/`: a turn with a shell call, a file edit, an error, and a resumed session.
+- Make the parser emit the same `HarnessEvent`s that the Claude adapter does for equivalent actions.
+- Check that resuming by session id works.
+
+**Done when:** fixture-driven parser tests pass; the capability matrix in `docs/m0-capability-matrix.md` is updated; and a real Codex task runs to idle from the Meta-Harness tab (note the result in your final message).
+
+## WP-04 Shared adapter contract tests (M2) · Needs WP-03 · Ready after WP-03
+
+**Build:**
+- One test suite that any adapter runs against its recorded fixtures.
+- It covers: `session` before `turn_end`; every `tool_call` paired with a `tool_result`; usage reported; error turns marked; and resume arguments built correctly.
+- Wire Claude and Codex into it.
+
+**Done when:** adding an adapter means adding fixtures plus one line in the suite.
+
+## WP-05 Cursor Agent adapter (M2) · Blocked (owner): install `cursor-agent` and sign in
+
+**Build:** verify Cursor Agent the same way as WP-03 (`cursor-agent -p --output-format stream-json`), then implement the adapter and add it to the contract suite. Flip `verified` only once real runs pass.
+
+## WP-06 GitHub Copilot CLI adapter (M2) · Blocked (owner): `npm i -g @github/copilot` and sign in
+
+**Build:** the same as WP-05 for Copilot CLI (D7).
+
+## WP-07 MCP server for the Chief of Staff (M4, part 1) · Ready
+
+**Spec:** §4.7, D2, D6, D11.
+
+**Build:**
+- A streamable HTTP MCP server on `127.0.0.1:<random port>`, with a bearer token generated each time the extension activates. Only the window that runs agents starts it.
+- Tools: `list_projects`, `get_project_status`, `create_packet`, `dispatch`, `cancel`, `read_result`, `list_runs`.
+- Guardrails are enforced in the server: the caps, pause, the dependency checks and the worktree-only rule.
+- Ship the small stdio→HTTP bridge script for CLIs that only speak stdio.
+- Use `@modelcontextprotocol/sdk` if it bundles cleanly with esbuild; otherwise write a minimal JSON-RPC handler.
+
+**Done when:** unit tests call each tool against a Supervisor with fake adapters; a bad token gets a 401; and `dispatch` refuses while paused.
+
+## WP-08 Chief of Staff chat (M4, part 2) · Needs WP-07
+
+**Spec:** §3.2 CoS mode, §4.7, US-11, US-12, and Q9 (default: one CoS session per day).
+
+**Build:**
+- A **Chief of Staff** entry at the top of Workspace, with its chat in the Chat pane.
+- The CoS runs in `~/MetaHarness/cos/` with `AGENTS.md`/`CLAUDE.md` instructions and the MCP server from WP-07 configured.
+- Each dispatch shows as a card (packet id, project, agent, live status) that opens that run.
+- A `metaharness.cos.agent` setting picks the CLI.
+
+**Done when:** typing "fix X in project A and Y in project B" in the CoS chat produces two packets and two runs, shown as cards that update live.
+
+## WP-09 Summarizer: result packets and CONTEXT.md (M5) · Ready
+
+**Spec:** §4.8 result packet, §4.11, US-19, US-22.
+
+**Build:**
+- When a run ends (done, failed or cancelled), or a terminal session closes, run the project's agent headless with no write tools.
+- Its input is the condensed transcript, the intent packet and the current `CONTEXT.md`.
+- It returns the result packet and the new `CONTEXT.md`, and **the harness writes both files**.
+- Fallback: if it fails, write a minimal result packet from metadata and flag it for re-summarizing.
+- Use a queue so summaries don't compete with work for agent slots.
+
+**Done when:** core tests cover condensing (tool output truncated to 2 KB), parsing the summarizer's output, and the fallback. A finished run in the sandbox gets a result packet, and its project's `CONTEXT.md` changes.
+
+## WP-10 Daily summaries and Close Day (M5) · Needs WP-09
+
+**Spec:** §4.11, US-20, D14, D15.
+
+**Build:**
+- Daily summaries run at `metaharness.daily.time` (default 18:00), or from a **Close Day** button in Reminders.
+- Write a per-project `daily/<date>.md`, then the cross-project `cos/daily/<date>.md`.
+- Re-running a day overwrites it (idempotent). Up to 7 missed days are caught up on activation.
+
+**Done when:** tests cover idempotency and catch-up.
+
+## WP-11 History: replay any past session (M5) · Ready
+
+**Spec:** §3.2 History view, US-21.
+
+**Build:**
+- Workspace → project → **History** lists past runs, including finished ones whose worktree has been removed.
+- Opening one shows its transcript read-only in the Chat pane (same renderer, composer hidden), with a link to the raw `transcript.jsonl`.
+
+**Done when:** a merged and cleaned-up run can still be read in full.
+
+## WP-12 Approval Drawer for the `ask` profile (M1 remainder) · Needs WP-07
+
+**Spec:** §4.6.
+
+**Build:**
+- For projects with `permissionProfile: "ask"`, route Claude Code permission prompts through an MCP permission-prompt tool served by WP-07's server.
+- Show them in a drawer at the bottom of the Chat pane, with the tool, its input or a diff preview, and **Allow once / Allow for session / Deny with message**.
+- The run shows `awaiting_approval` until the prompt is answered.
+- CLIs that can't route approvals show a note that approvals happen inside the CLI.
+- Add a per-project setting to switch between `auto` and `ask` in the project's ⋯ menu.
+
+**Done when:** in an `ask` project, a file write waits for Allow; Deny sends the message back to the agent.
+
+## WP-13 Start to-dos through the Chief of Staff (M6) · Needs WP-08
+
+**Spec:** §4.12, D13, US-13.
+
+**Build:**
+- ▶ on a to-do sends `Intent for <project>: <text>` to the CoS instead of starting a run directly. Keep the direct start as a ⋯ option.
+- Link the to-do to the packet, and tick it off when the result comes back `done`.
+
+## WP-14 GitHub issues as intake (M6) · Needs WP-08
+
+**Spec:** §4.12, US-14.
+
+**Build:**
+- Poll each project every 15 minutes for issues labelled with its `issueLabel`, using VS Code's GitHub auth with `gh` as a fallback.
+- New issues go to the CoS as intake.
+- Record the IDs already seen in `state.json`. Never write to GitHub.
+
+## WP-15 Schedules (M6) · Ready
+
+**Spec:** §4.12, US-15.
+
+**Build:**
+- `schedules.json` entries (`{ id, project, cron, intent, agent? }`) start runs while VS Code is open; a missed run fires once on activation.
+- Manage them in a small **Schedules** list in Reminders.
+- Write a tiny 5-field cron parser with tests; no dependency for it.
+- Until WP-08 lands, start runs directly; after that, send them to the CoS.
+
+## WP-16 Week strip and focus blocks (M6, part 1) · Ready
+
+**Spec:** §3.3, §4.13, US-23.
+
+**Build:**
+- A Monday–Sunday strip at the top of Reminders, showing to-dos with times plus local focus blocks (stored in `todos.json` as `kind: "focus"`).
+- Click a day to filter the list. Add focus blocks from the quick-add box.
+
+## WP-17 Calendar providers (M6, part 2) · Blocked (owner): which calendars, plus Azure and Google app registrations (V7)
+
+**Build:**
+- Outlook through VS Code's Microsoft auth, then the extension's own app, then an `.ics` URL.
+- Google through OAuth with a loopback redirect.
+- Read-only; refresh every 15 minutes; merged into the week strip.
+
+## WP-18 Release pipeline (M7) · Blocked (owner): GitHub repo and visibility (Q11)
+
+**Spec:** §4.15, US-25.
+
+**Build:**
+- CI that runs typecheck and tests on `macos-latest` and `windows-latest`.
+- On a `v*` tag, build the VSIX and attach it to the release.
+- A `Meta-Harness: Check for Updates` command.
+- Windows install docs.
+
+## WP-19 Windows verification pass · Blocked (owner): needs the work machine
+
+**Build:** run the M0 CLI checks and the sandbox flow on Windows (paths, `core.longpaths`, `.cmd` shims, WSL bridge), then fix what breaks.

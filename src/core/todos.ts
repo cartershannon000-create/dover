@@ -1,0 +1,133 @@
+import { randomUUID } from 'crypto';
+import { EventEmitter } from 'events';
+import * as fs from 'fs';
+import { readJson, writeJsonAtomic } from './fsutil';
+import { HarnessPaths } from './paths';
+import { nowIso } from './types';
+
+/** A to-do; with `due` set it is also a reminder that pops up at that time (spec §4.13). */
+export interface Todo {
+  id: string;
+  text: string;
+  projectId?: string;
+  /** ISO time the reminder fires. */
+  due?: string;
+  done: boolean;
+  createdAt: string;
+  doneAt?: string;
+  /** Set once the reminder has been shown, so it fires only once. */
+  notifiedAt?: string;
+  /** Run started from this to-do with ▶. */
+  runId?: string;
+}
+
+interface TodosFile {
+  version: 1;
+  todos: Todo[];
+}
+
+export type TodoPatch = Partial<Pick<Todo, 'text' | 'projectId' | 'due' | 'done' | 'runId'>>;
+
+/** To-dos and reminders in ~/MetaHarness/todos.json, shared by every window. */
+export class TodoStore extends EventEmitter {
+  private todos: Todo[] = [];
+  private mtime = 0;
+
+  constructor(private readonly paths: HarnessPaths) {
+    super();
+    this.reload();
+  }
+
+  /** Re-read when another window has written the file. */
+  reload(): void {
+    this.todos = readJson<TodosFile>(this.paths.todosFile, { version: 1, todos: [] }).todos;
+    this.mtime = this.fileMtime();
+    this.emit('change');
+  }
+
+  reloadIfChanged(): void {
+    if (this.fileMtime() !== this.mtime) this.reload();
+  }
+
+  list(): Todo[] {
+    return [...this.todos];
+  }
+
+  get(id: string): Todo | undefined {
+    return this.todos.find((t) => t.id === id);
+  }
+
+  add(input: { text: string; projectId?: string; due?: string }): Todo {
+    const text = input.text.trim();
+    if (!text) throw new Error('Write what the to-do is.');
+    const todo: Todo = { id: randomUUID(), text, done: false, createdAt: nowIso() };
+    if (input.projectId) todo.projectId = input.projectId;
+    if (input.due) todo.due = validDue(input.due);
+    this.todos.push(todo);
+    this.save();
+    return todo;
+  }
+
+  update(id: string, patch: TodoPatch): Todo {
+    const todo = this.get(id);
+    if (!todo) throw new Error('That to-do no longer exists.');
+    if (patch.text !== undefined) {
+      if (!patch.text.trim()) throw new Error('Write what the to-do is.');
+      todo.text = patch.text.trim();
+    }
+    if ('projectId' in patch) setOrDelete(todo, 'projectId', patch.projectId || undefined);
+    if ('due' in patch) {
+      setOrDelete(todo, 'due', patch.due ? validDue(patch.due) : undefined);
+      delete todo.notifiedAt; // a new time fires again
+    }
+    if (patch.done !== undefined && patch.done !== todo.done) {
+      todo.done = patch.done;
+      setOrDelete(todo, 'doneAt', patch.done ? nowIso() : undefined);
+    }
+    if (patch.runId !== undefined) todo.runId = patch.runId;
+    this.save();
+    return todo;
+  }
+
+  remove(id: string): void {
+    this.todos = this.todos.filter((t) => t.id !== id);
+    this.save();
+  }
+
+  /** Open reminders whose time has come and that haven't been shown yet. */
+  due(now = Date.now()): Todo[] {
+    return this.todos.filter((t) => !t.done && t.due && !t.notifiedAt && Date.parse(t.due) <= now);
+  }
+
+  markNotified(ids: string[]): void {
+    if (!ids.length) return;
+    const at = nowIso();
+    for (const t of this.todos) if (ids.includes(t.id)) t.notifiedAt = at;
+    this.save();
+  }
+
+  private save(): void {
+    writeJsonAtomic(this.paths.todosFile, { version: 1, todos: this.todos } satisfies TodosFile);
+    this.mtime = this.fileMtime();
+    this.emit('change');
+  }
+
+  private fileMtime(): number {
+    try {
+      return fs.statSync(this.paths.todosFile).mtimeMs;
+    } catch {
+      return 0;
+    }
+  }
+}
+
+function validDue(due: string): string {
+  const ms = Date.parse(due);
+  if (Number.isNaN(ms)) throw new Error(`Not a time: ${due}`);
+  return new Date(ms).toISOString();
+}
+
+function setOrDelete<K extends keyof Todo>(todo: Todo, key: K, value: Todo[K] | undefined): void {
+  if (value === undefined) delete todo[key];
+  else todo[key] = value;
+}
