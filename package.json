@@ -283,6 +283,32 @@
           "default": "auto",
           "description": "Default permission profile for new projects."
         },
+        "metaharness.defaultAgent": {
+          "type": "string",
+          "enum": ["claude", "codex", "cursor", "copilot"],
+          "default": "claude",
+          "description": "Your main agent: pre-selected for new projects and tasks (you can change it per task)."
+        },
+        "metaharness.agents.claude.model": {
+          "type": "string",
+          "default": "",
+          "description": "Default model for Claude Code tasks, e.g. opus or sonnet (empty = the CLI's own default)."
+        },
+        "metaharness.agents.codex.model": {
+          "type": "string",
+          "default": "",
+          "description": "Default model for Codex tasks (empty = the CLI's own default)."
+        },
+        "metaharness.agents.cursor.model": {
+          "type": "string",
+          "default": "",
+          "description": "Default model for Cursor Agent tasks (empty = the CLI's own default)."
+        },
+        "metaharness.agents.copilot.model": {
+          "type": "string",
+          "default": "",
+          "description": "Default model for Copilot CLI tasks (empty = the CLI's own default)."
+        },
         "metaharness.agents.claude.path": {
           "type": "string",
           "default": "",

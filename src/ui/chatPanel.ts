@@ -4,6 +4,7 @@ import { ProjectRegistry } from '../core/registry';
 import type { RemoteSupervisor } from '../daemon/client';
 import { readTranscript } from '../core/transcript';
 import { HarnessEvent, RunRecord } from '../core/types';
+import { projectOverview, type ProjectOverview } from '../core/projectInfo';
 import type { Port } from './hub';
 import { html } from './workspaceView';
 
@@ -25,13 +26,18 @@ export type RunCommand =
 
 /** Messages the webview sends to the extension. */
 export type FromWebview =
-  /** `runId`: the task a restored Meta-Harness tab was showing. */
-  | { type: 'ready'; runId?: string }
+  /** What a restored Meta-Harness tab was showing: a task, or a project overview. */
+  | { type: 'ready'; runId?: string; projectId?: string }
   | { type: 'send'; text: string }
   | { type: 'command'; command: RunCommand }
   /** Docked chat only: show another run, or pop the current one out into an editor tab. */
   | { type: 'select'; runId: string }
-  | { type: 'popOut' };
+  | { type: 'popOut' }
+  /** Docked: show a project's overview (summary, notes, open tasks) instead of a task. */
+  | { type: 'showProject'; projectId: string }
+  /** From a project overview: start a task in that project with your default agent and model. */
+  | { type: 'newTask'; text: string }
+  | { type: 'projectAction'; action: 'editNotes' | 'openFolder' };
 
 /** One entry in the docked chat's task picker. */
 export interface RunChoice {
@@ -44,7 +50,8 @@ export interface RunChoice {
 export type ToWebview =
   | { type: 'init'; run: RunRecord; events: HarnessEvent[]; projectName: string; agentLabel: string; readOnly: boolean }
   | { type: 'empty' }
-  | { type: 'choices'; runs: RunChoice[] }
+  | { type: 'project'; info: ProjectOverview }
+  | { type: 'choices'; runs: RunChoice[]; projects: { id: string; name: string }[] }
   | { type: 'event'; ev: HarnessEvent }
   | { type: 'run'; run: RunRecord }
   | { type: 'error'; message: string };
@@ -54,6 +61,8 @@ const CLOSED: RunRecord['status'][] = ['done', 'cancelled'];
 interface Surface {
   port: Port;
   runId?: string;
+  /** Showing this project's overview (then runId is unset). */
+  projectId?: string;
 }
 
 /**
@@ -71,6 +80,9 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   private lastActive?: Surface;
   /** Opens a new Meta-Harness tab showing a run, when there's nowhere docked to show it. */
   openTab?: (runId: string) => void;
+  /** Starts a task from a project overview (default agent and model); returns the run id. */
+  startTask?: (projectId: string, text: string) => Promise<string>;
+  private projectTimer?: NodeJS.Timeout;
 
   constructor(
     private readonly extensionUri: vscode.Uri,
@@ -86,8 +98,9 @@ export class ChatPanels implements vscode.WebviewViewProvider {
         if (run) this.post(runId, { type: 'run', run });
       }
       this.postChoices();
+      this.refreshProjects();
     });
-    registry.on('change', () => this.postChoices());
+    registry.on('change', () => (this.postChoices(), this.refreshProjects()));
     // After (re)connecting to the background process, reload every chat from its transcript so
     // nothing said while disconnected is missing, and the "connecting" notice clears.
     sup.on('connection', () => {
@@ -150,10 +163,30 @@ export class ChatPanels implements vscode.WebviewViewProvider {
       return;
     }
     target.runId = runId;
+    target.projectId = undefined;
     this.pushSurface(target);
     target.port.reveal?.();
     this.lastActive = target;
   }
+
+  /** Show a project's overview in a docked chat (the side bar's when asked from the side bar). */
+  openProject(projectId: string, prefer?: 'sidebar'): void {
+    if (!this.registry.get(projectId)) return;
+    const target = prefer === 'sidebar' ? this.sidebar?.surface : this.lastActive && this.surfaces.has(this.lastActive) ? this.lastActive : [...this.surfaces].pop();
+    if (!target) {
+      if (prefer === 'sidebar') {
+        this.pendingSidebarProject = projectId;
+        void vscode.commands.executeCommand(`${ChatPanels.viewId}.focus`);
+      }
+      return;
+    }
+    target.projectId = projectId;
+    target.runId = undefined;
+    this.pushSurface(target);
+    target.port.reveal?.();
+    this.lastActive = target;
+  }
+  private pendingSidebarProject?: string;
   private pendingSidebarRun?: string;
 
   /** Open (or reveal) a run in its own editor tab. */
@@ -190,12 +223,33 @@ export class ChatPanels implements vscode.WebviewViewProvider {
           if (surface.port.kind === 'sidebar' && this.pendingSidebarRun) {
             surface.runId = this.pendingSidebarRun;
             this.pendingSidebarRun = undefined;
+          } else if (surface.port.kind === 'sidebar' && this.pendingSidebarProject) {
+            surface.projectId = this.pendingSidebarProject;
+            this.pendingSidebarProject = undefined;
           } else if (msg.runId && this.sup.get(msg.runId)) surface.runId = msg.runId;
+          else if (msg.projectId && this.registry.get(msg.projectId)) surface.projectId = msg.projectId;
           this.postChoicesTo(surface);
           return this.pushSurface(surface);
         case 'select':
           surface.runId = msg.runId;
+          surface.projectId = undefined;
           return this.pushSurface(surface);
+        case 'showProject':
+          surface.projectId = msg.projectId;
+          surface.runId = undefined;
+          return this.pushSurface(surface);
+        case 'newTask': {
+          if (!surface.projectId || !this.startTask) return;
+          const runId = await this.startTask(surface.projectId, msg.text);
+          surface.runId = runId;
+          surface.projectId = undefined;
+          return this.pushSurface(surface);
+        }
+        case 'projectAction':
+          if (!surface.projectId) return;
+          if (msg.action === 'editNotes') await vscode.commands.executeCommand('metaharness.openContext', surface.projectId);
+          else await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(this.registry.get(surface.projectId)!.repoPath));
+          return;
         case 'popOut':
           if (surface.runId) this.popOut(surface.runId);
           return;
@@ -233,12 +287,33 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   }
 
   private pushSurface(surface: Surface): void {
+    if (surface.projectId) return void this.postProject(surface);
     const run = surface.runId ? this.sup.get(surface.runId) : undefined;
     if (!run) {
       surface.runId = undefined;
       surface.port.post({ type: 'empty' } satisfies ToWebview);
     } else this.postInit(run.runId, (m) => surface.port.post(m));
     if (this.sidebar?.surface === surface) this.sidebar.view.description = run?.title;
+  }
+
+  private async postProject(surface: Surface): Promise<void> {
+    const project = surface.projectId ? this.registry.get(surface.projectId) : undefined;
+    if (!project) {
+      surface.projectId = undefined;
+      return this.pushSurface(surface);
+    }
+    const info = await projectOverview(project, this.sup.runs(project.id));
+    if (surface.projectId === project.id) surface.port.post({ type: 'project', info } satisfies ToWebview);
+    if (this.sidebar?.surface === surface) this.sidebar.view.description = project.name;
+  }
+
+  /** Project overviews follow their tasks and git state; debounced because git is asked each time. */
+  private refreshProjects(): void {
+    if (this.projectTimer) return;
+    this.projectTimer = setTimeout(() => {
+      this.projectTimer = undefined;
+      for (const s of this.surfaces) if (s.projectId) void this.postProject(s);
+    }, 400);
   }
 
   private postInit(runId: string, post: (m: ToWebview) => void): void {
@@ -265,7 +340,11 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   }
 
   private postChoicesTo(surface: Surface): void {
-    surface.port.post({ type: 'choices', runs: this.choices(surface.runId) } satisfies ToWebview);
+    surface.port.post({
+      type: 'choices',
+      runs: this.choices(surface.runId),
+      projects: this.registry.list().map((p) => ({ id: p.id, name: p.name })),
+    } satisfies ToWebview);
   }
 
   private postChoices(): void {

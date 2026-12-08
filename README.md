@@ -58,7 +58,9 @@ If a merged change breaks the copy of Meta-Harness you're running, go back to th
 
 ## Use
 
-1. **Meta-Harness** icon in the Activity Bar → **Add Project**. Pick a git repo, a default agent, and a finish mode (local review or PR).
+1. **Meta-Harness** icon in the Activity Bar → **Add Project**. Pick a folder, an agent (your main one is preselected), and a finish mode (local review or PR). If the folder isn't a git repo yet, Meta-Harness offers to make it one.
+   - Click a project's name to see its overview in Chat: branch, uncommitted changes, open tasks, notes (`CONTEXT.md`) and recent results, with a box to start a task.
+   - In **Agents**, choose your main agent (**Make main**) and each agent's default model. New tasks start with them; **Change** picks another for one task.
 2. **▶** on a project → choose an agent, give a title and a task. The harness then:
    - creates `<repo>.wt/<id>-<slug>` on branch `mh/<id>-<slug>`
    - writes the intent packet

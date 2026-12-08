@@ -16,7 +16,25 @@ export interface AgentInfo {
   /** Adapter verified end to end; unverified agents can't be dispatched yet (M2). */
   verified: boolean;
   note?: string;
+  /** Your main agent (metaharness.defaultAgent). */
+  isDefault?: boolean;
+  /** Model used when a task doesn't pick one ('' = the CLI's own default). */
+  defaultModel?: string;
+  /** Models offered in the task form; any other name can be typed. */
+  models?: { id: string; label: string }[];
 }
+
+/** Models the task form offers per agent (CLI aliases); "Other…" takes any name. */
+export const KNOWN_MODELS: Record<AgentKind, { id: string; label: string }[]> = {
+  claude: [
+    { id: 'opus', label: 'Opus' },
+    { id: 'sonnet', label: 'Sonnet' },
+    { id: 'haiku', label: 'Haiku' },
+  ],
+  codex: [],
+  cursor: [],
+  copilot: [],
+};
 
 export interface WorkspaceSnapshot {
   projects: (Project & { runs: RunRecord[] })[];
@@ -32,13 +50,17 @@ export type WorkspaceRequest =
   | { action: 'browse' }
   | { action: 'addProject'; folder: string; agent: AgentKind; finishMode: FinishMode }
   | { action: 'removeProject'; projectId: string }
-  | { action: 'newRun'; projectId: string; title: string; prompt: string; agent: AgentKind }
+  | { action: 'newRun'; projectId: string; title: string; prompt: string; agent: AgentKind; model?: string }
   | { action: 'openRun'; runId: string }
+  /** Show the project's overview (summary, notes, open tasks) in the Chat area. */
+  | { action: 'openProject'; projectId: string }
   | { action: 'runCommand'; command: RunCommand; runId: string }
   | { action: 'openContext'; projectId: string }
   | { action: 'stopAll' }
   | { action: 'togglePause' }
   | { action: 'refreshAgents' }
+  /** Make this your main agent, and optionally set its default model. */
+  | { action: 'setDefaultAgent'; agent: AgentKind; model?: string }
   | { action: 'takeOver' };
 
 export type ToWorkspace = { type: 'state'; state: WorkspaceSnapshot } | { type: 'res'; id: number; ok: boolean; value?: unknown; error?: string };

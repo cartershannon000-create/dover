@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FromWebview, RunChoice, RunCommand, ToWebview } from '../src/ui/chatPanel';
+import type { ProjectOverview } from '../src/core/projectInfo';
 import type { HarnessEvent, RunRecord, RunStatus } from '../src/core/types';
 import { channel } from './bridge';
 import { STATUS_LOOK, OUTCOME_WORD } from './glass';
@@ -8,6 +9,10 @@ const ch = channel<ToWebview, FromWebview>('chat');
 
 /** Show another task in this page's Chat (docked surfaces only). */
 export const selectRun = (runId: string) => ch.post({ type: 'select', runId });
+/** Show a project's overview in this page's Chat (docked surfaces only). */
+export const selectProject = (projectId: string) => ch.post({ type: 'showProject', projectId });
+
+type Projects = { id: string; name: string }[];
 
 const CAN_SEND: RunStatus[] = ['idle', 'interrupted', 'stalled', 'failed', 'review', 'pr_open'];
 const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
@@ -16,8 +21,9 @@ type ToolCall = Extract<HarnessEvent, { t: 'tool_call' }>;
 type ToolResult = Extract<HarnessEvent, { t: 'tool_result' }>;
 
 /**
- * One conversation with one agent. `docked` (side bar or Meta-Harness tab) adds a task picker
- * and a pop-out button; an editor tab for a single run has neither.
+ * One conversation with one agent, or (docked) a project's overview. `docked` (side bar or
+ * Meta-Harness tab) adds a task/project picker and a pop-out button; an editor tab for a single
+ * run has neither. `savedRunId` / `onRunChange` carry what's shown: a run id, or `p:<projectId>`.
  */
 export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; savedRunId?: string; onRunChange?: (runId?: string) => void }) {
   const [run, setRun] = useState<RunRecord>();
@@ -28,12 +34,15 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
   const [banner, setBanner] = useState<string>();
   const [empty, setEmpty] = useState(false);
   const [choices, setChoices] = useState<RunChoice[]>([]);
+  const [projects, setProjects] = useState<Projects>([]);
+  const [project, setProject] = useState<ProjectOverview>();
   const scroller = useRef<HTMLElement>(null);
   const stick = useRef(true);
 
   useEffect(() => {
     const off = ch.listen((m) => {
       if (m.type === 'init') {
+        setProject(undefined);
         setEmpty(false);
         setBanner(undefined);
         stick.current = true;
@@ -45,18 +54,29 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         setEvents((prev) => (prev.some((p) => p.seq === m.ev.seq) ? prev : [...prev, m.ev]));
       } else if (m.type === 'run') {
         setRun((prev) => (prev && prev.runId !== m.run.runId ? prev : m.run));
+      } else if (m.type === 'project') {
+        setProject((prev) => {
+          if (prev?.id !== m.info.id) setDraft('');
+          return m.info;
+        });
+        setRun(undefined);
+        setEvents([]);
+        setEmpty(false);
+        onRunChange?.(`p:${m.info.id}`);
       } else if (m.type === 'empty') {
+        setProject(undefined);
         setRun(undefined);
         setEvents([]);
         setEmpty(true);
         onRunChange?.(undefined);
       } else if (m.type === 'choices') {
         setChoices(m.runs);
+        setProjects(m.projects);
       } else if (m.type === 'error') {
         setBanner(m.message);
       }
     });
-    ch.post({ type: 'ready', runId: savedRunId });
+    ch.post(savedRunId?.startsWith('p:') ? { type: 'ready', projectId: savedRunId.slice(2) } : { type: 'ready', runId: savedRunId });
     return off;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -77,6 +97,10 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
     return m;
   }, [events]);
 
+  if (project) {
+    return <ProjectView info={project} choices={choices} projects={projects} draft={draft} setDraft={setDraft} />;
+  }
+
   if (!run) {
     return (
       <div className="chat">
@@ -85,7 +109,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         ) : (
           <div className="docked-empty">
             <p>Open a task in Workspace to talk with its agent here.</p>
-            {choices.length > 0 && <Picker choices={choices} />}
+            {(choices.length > 0 || projects.length > 0) && <Picker choices={choices} projects={projects} />}
           </div>
         )}
       </div>
@@ -107,7 +131,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
       <header className="glass">
         {docked ? (
           <div className="docked-top">
-            <Picker choices={choices} current={run} />
+            <Picker choices={choices} projects={projects} current={run} />
             <button className="quiet" title="Open this chat in an editor tab" aria-label="Open in editor" onClick={() => ch.post({ type: 'popOut' })}>
               ↗
             </button>
@@ -173,23 +197,223 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
   );
 }
 
-/** Docked only: switch which task the Chat section shows. */
-function Picker({ choices, current }: { choices: RunChoice[]; current?: RunRecord }) {
+/** Docked only: switch what the Chat shows: a task, or a project's overview (`p:<id>`). */
+function Picker({ choices, projects, current, currentProject }: { choices: RunChoice[]; projects: Projects; current?: RunRecord; currentProject?: string }) {
   const list = current && !choices.some((c) => c.runId === current.runId) ? [{ runId: current.runId, label: current.title, status: current.status }, ...choices] : choices;
+  const value = currentProject ? `p:${currentProject}` : (current?.runId ?? '');
   return (
     <select
       className="picker"
-      aria-label="Task"
-      value={current?.runId ?? ''}
-      onChange={(e) => e.target.value && ch.post({ type: 'select', runId: e.target.value })}
+      aria-label="Show"
+      value={value}
+      onChange={(e) => {
+        const v = e.target.value;
+        if (!v) return;
+        if (v.startsWith('p:')) ch.post({ type: 'showProject', projectId: v.slice(2) });
+        else ch.post({ type: 'select', runId: v });
+      }}
     >
-      {!current && <option value="">Choose a task…</option>}
-      {list.map((c) => (
-        <option key={c.runId} value={c.runId}>
-          {c.label}
-        </option>
-      ))}
+      {!value && <option value="">Choose a task or project…</option>}
+      {list.length > 0 && (
+        <optgroup label="Tasks">
+          {list.map((c) => (
+            <option key={c.runId} value={c.runId}>
+              {c.label}
+            </option>
+          ))}
+        </optgroup>
+      )}
+      {projects.length > 0 && (
+        <optgroup label="Projects">
+          {projects.map((p) => (
+            <option key={p.id} value={`p:${p.id}`}>
+              {p.name} · overview
+            </option>
+          ))}
+        </optgroup>
+      )}
     </select>
+  );
+}
+
+const AGENT_LABEL: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor Agent', copilot: 'Copilot CLI' };
+
+/** A project's overview in the Chat area: where it stands, its notes, its tasks, and a box to start one. */
+function ProjectView({ info, choices, projects, draft, setDraft }: { info: ProjectOverview; choices: RunChoice[]; projects: Projects; draft: string; setDraft: (s: string) => void }) {
+  const start = () => {
+    if (!draft.trim()) return;
+    ch.post({ type: 'newTask', text: draft });
+    setDraft('');
+  };
+  const g = info.git;
+  return (
+    <div className="chat project-view">
+      <header className="glass">
+        <div className="docked-top">
+          <Picker choices={choices} projects={projects} currentProject={info.id} />
+        </div>
+        <div className="sub mono" title={info.repoPath}>
+          {info.repoPath}
+        </div>
+        <div className="facts">
+          <span className="fact">
+            <span className={`dot ${info.counts.working ? 'live' : ''}`} aria-hidden="true" />
+            {info.counts.working ? `${info.counts.working} working` : 'No agents working'}
+            {info.counts.open > info.counts.working ? ` · ${info.counts.open - info.counts.working} other open` : ''}
+          </span>
+          {g.branch && (
+            <span className="fact" title={g.lastCommit ? `${g.lastCommit.sha} ${g.lastCommit.subject}` : undefined}>
+              <code>{g.branch}</code> {g.changed ? <span className="warn">{g.changed} uncommitted</span> : 'clean'}
+            </span>
+          )}
+          <span className="fact">{AGENT_LABEL[info.defaultAgent] ?? info.defaultAgent}</span>
+          <span className="fact">{info.finishMode === 'pr' ? 'Pull requests' : 'Review & merge here'}</span>
+        </div>
+        <div className="actions">
+          <button onClick={() => ch.post({ type: 'projectAction', action: 'editNotes' })}>Edit notes</button>
+          <button onClick={() => ch.post({ type: 'projectAction', action: 'openFolder' })}>Show folder</button>
+        </div>
+        {g.changed > 0 && info.finishMode === 'local' && (
+          <div className="notice info">This checkout has uncommitted changes. Agents still work in their own copies, but Merge needs it committed first.</div>
+        )}
+      </header>
+
+      <main>
+        <div className="thread">
+          {g.lastCommit && (
+            <p className="muted small-line">
+              Last commit <code>{g.lastCommit.sha}</code> {g.lastCommit.subject} · {g.lastCommit.when}
+            </p>
+          )}
+
+          {info.openRuns.length > 0 && (
+            <section className="pv-section">
+              <h3>Open tasks</h3>
+              <ul className="pv-runs">
+                {info.openRuns.map((r) => {
+                  const [dot, word] = STATUS_LOOK[r.status] ?? ['', r.status];
+                  return (
+                    <li key={r.runId}>
+                      <button className="pv-run" onClick={() => ch.post({ type: 'select', runId: r.runId })}>
+                        <span className={`dot ${dot}`} aria-hidden="true" />
+                        <span className="packet">{r.packetId}</span>
+                        <span className="pv-title">{r.title}</span>
+                        <span className="muted">{word}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          <section className="pv-section">
+            <h3>Project notes</h3>
+            {info.context ? (
+              <div className="notes">
+                <Markdown text={info.context} />
+              </div>
+            ) : (
+              <p className="muted">
+                No notes yet. Notes are the handoff every agent reads when it starts here: where things stand, decisions, what's next. Use Edit notes to write them.
+              </p>
+            )}
+          </section>
+
+          {info.results.length > 0 && (
+            <section className="pv-section">
+              <h3>Recent results</h3>
+              {info.results.map((r) => (
+                <div key={r.packetId} className="result">
+                  <div>
+                    <span className="packet">{r.packetId}</span> <strong>{r.title}</strong> <span className="muted">{r.status}</span>
+                  </div>
+                  <p className="muted">{r.summary}</p>
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+      </main>
+
+      <footer className="glass">
+        <textarea
+          value={draft}
+          placeholder={`Start a task in ${info.name}… (first line becomes its title; Ctrl/Cmd+Enter)`}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              start();
+            }
+          }}
+        />
+        <button className="primary" disabled={!draft.trim()} onClick={start}>
+          Start task
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+/** Just enough Markdown for project notes: headings, lists, code blocks, paragraphs, `code`, **bold**. */
+function Markdown({ text }: { text: string }) {
+  const blocks: JSX.Element[] = [];
+  const lines = text.replace(/<!--[\s\S]*?-->/g, '').split('\n');
+  let i = 0;
+  let key = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^```/.test(line)) {
+      const code: string[] = [];
+      for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
+      i++;
+      blocks.push(<pre key={key++}>{code.join('\n')}</pre>);
+    } else if (/^#{1,6}\s/.test(line)) {
+      const level = line.match(/^#+/)![0].length;
+      const content = <Inline text={line.replace(/^#+\s*/, '')} />;
+      blocks.push(level <= 2 ? <h4 key={key++}>{content}</h4> : <h5 key={key++}>{content}</h5>);
+      i++;
+    } else if (/^\s*([-*]|\d+\.)\s/.test(line)) {
+      const items: string[] = [];
+      for (; i < lines.length && /^\s*([-*]|\d+\.)\s/.test(lines[i]); i++) items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s/, ''));
+      blocks.push(
+        <ul key={key++}>
+          {items.map((it, n) => (
+            <li key={n}>
+              <Inline text={it} />
+            </li>
+          ))}
+        </ul>,
+      );
+    } else if (!line.trim()) {
+      i++;
+    } else {
+      const para: string[] = [];
+      for (; i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|\s*([-*]|\d+\.)\s)/.test(lines[i]); i++) para.push(lines[i]);
+      blocks.push(
+        <p key={key++}>
+          <Inline text={para.join(' ')} />
+        </p>,
+      );
+    }
+  }
+  return <>{blocks}</>;
+}
+
+function Inline({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((s, n) =>
+        s.startsWith('`') && s.endsWith('`') && s.length > 2 ? (
+          <code key={n}>{s.slice(1, -1)}</code>
+        ) : s.startsWith('**') && s.endsWith('**') && s.length > 4 ? (
+          <strong key={n}>{s.slice(2, -2)}</strong>
+        ) : (
+          s
+        ),
+      )}
+    </>
   );
 }
 

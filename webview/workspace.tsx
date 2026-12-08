@@ -10,6 +10,8 @@ const req = requester<WorkspaceRequest>(ch);
 
 /** How a task opens: in a Meta-Harness tab, its own Chat pane; in the side bar, via the extension. */
 export const OpenRun = createContext<(runId: string) => void>((runId) => void req({ action: 'openRun', runId }));
+/** How a project's overview opens: in the tab's Chat pane, or the side bar's Chat via the extension. */
+export const OpenProject = createContext<(projectId: string) => void>((projectId) => void req({ action: 'openProject', projectId }));
 
 const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
 const FINISHED: RunStatus[] = ['done', 'cancelled'];
@@ -89,12 +91,22 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
   const agentLabel = agents?.find((a) => a.kind === p.defaultAgent)?.label ?? p.defaultAgent;
 
   const act = (r: WorkspaceRequest) => req(r).catch((e: Error) => setError(e.message));
+  const openProject = useContext(OpenProject);
 
   return (
     <section className="glass project" aria-label={p.name}>
       <div className="project-head">
-        <div className="project-title">
-          <h2>{p.name}</h2>
+        <div
+          className="project-title"
+          role="button"
+          tabIndex={0}
+          title="Show this project's summary and notes in Chat"
+          onClick={() => openProject(p.id)}
+          onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openProject(p.id))}
+        >
+          <h2>
+            {p.name} <span className="info-hint" aria-hidden="true">›</span>
+          </h2>
           <div className="muted small">
             {agentLabel} · {p.finishMode === 'pr' ? 'Pull requests' : 'Review & merge here'}
           </div>
@@ -245,6 +257,87 @@ function AgentChoice({ agents, value, onChange }: { agents: AgentInfo[] | null; 
   );
 }
 
+const mainAgent = (agents: AgentInfo[] | null): AgentKind => agents?.find((a) => a.isDefault)?.kind ?? 'claude';
+
+function modelLabel(a: AgentInfo | undefined, model: string): string {
+  if (!model) return a?.defaultModel ? (a.models?.find((m) => m.id === a.defaultModel)?.label ?? a.defaultModel) : 'default model';
+  return a?.models?.find((m) => m.id === model)?.label ?? model;
+}
+
+/**
+ * Agent + model for a task: shows the choice in one line ("Claude Code · Opus") with Change,
+ * which opens the full picker. '' model = that agent's default model.
+ */
+function AgentModelPicker({
+  agents,
+  agent,
+  model,
+  onAgent,
+  onModel,
+}: {
+  agents: AgentInfo[] | null;
+  agent: AgentKind;
+  model: string;
+  onAgent: (k: AgentKind) => void;
+  onModel: (m: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [other, setOther] = useState(false);
+  const info = agents?.find((a) => a.kind === agent);
+  const known = info?.models ?? [];
+  const usingOther = other || (!!model && !known.some((m) => m.id === model));
+  if (!open) {
+    return (
+      <div className="choice-line">
+        <span>
+          <strong>{info?.label ?? agent}</strong>
+          <span className="muted"> · {modelLabel(info, model)}</span>
+          {info?.isDefault && !model && <span className="tag">your default</span>}
+        </span>
+        <button type="button" className="quiet" onClick={() => setOpen(true)}>
+          Change
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="picker-open">
+      <AgentChoice
+        agents={agents}
+        value={agent}
+        onChange={(k) => {
+          onAgent(k);
+          onModel('');
+          setOther(false);
+        }}
+      />
+      <label className="field-label" htmlFor="model">
+        Model
+      </label>
+      <div className="input-row">
+        <select
+          id="model"
+          value={usingOther ? '__other' : model}
+          onChange={(e) => {
+            const v = e.target.value;
+            setOther(v === '__other');
+            onModel(v === '__other' ? '' : v);
+          }}
+        >
+          <option value="">Default{info?.defaultModel ? ` (${modelLabel(info, '')})` : ''}</option>
+          {known.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+          <option value="__other">Other…</option>
+        </select>
+        {usingOther && <input className="mono" placeholder="model name" value={model} onChange={(e) => onModel(e.target.value.trim())} />}
+      </div>
+    </div>
+  );
+}
+
 function firstUsable(agents: AgentInfo[] | null, preferred: AgentKind): AgentKind {
   const ok = (k: AgentKind) => agents?.some((a) => a.kind === k && a.installed && a.verified);
   if (!agents || ok(preferred)) return preferred;
@@ -253,11 +346,12 @@ function firstUsable(agents: AgentInfo[] | null, preferred: AgentKind): AgentKin
 
 function AddProject({ agents, first, onDone }: { agents: AgentInfo[] | null; first: boolean; onDone: () => void }) {
   const [folder, setFolder] = useState('');
-  const [agent, setAgent] = useState<AgentKind>('claude');
+  const [agent, setAgent] = useState<AgentKind>(mainAgent(agents));
   const [mode, setMode] = useState<FinishMode>('local');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  useEffect(() => setAgent((a) => firstUsable(agents, a)), [agents]);
+  const touched = useRef(false);
+  useEffect(() => setAgent((a) => firstUsable(agents, touched.current ? a : mainAgent(agents))), [agents]);
 
   const browse = async () => {
     const picked = await req<string | undefined>({ action: 'browse' }).catch(() => undefined);
@@ -268,7 +362,8 @@ function AddProject({ agents, first, onDone }: { agents: AgentInfo[] | null; fir
     setBusy(true);
     setError(undefined);
     try {
-      await req({ action: 'addProject', folder: folder.trim(), agent, finishMode: mode });
+      const id = await req<string | undefined>({ action: 'addProject', folder: folder.trim(), agent, finishMode: mode });
+      if (!id) return; // declined to make it a git repository; keep the form as it is
       setFolder('');
       onDone();
     } catch (e) {
@@ -291,8 +386,15 @@ function AddProject({ agents, first, onDone }: { agents: AgentInfo[] | null; fir
           Browse…
         </button>
       </div>
-      <label className="field-label">Default agent</label>
-      <AgentChoice agents={agents} value={agent} onChange={setAgent} />
+      <label className="field-label">Default agent for this project</label>
+      <AgentChoice
+        agents={agents}
+        value={agent}
+        onChange={(k) => {
+          touched.current = true;
+          setAgent(k);
+        }}
+      />
       <label className="field-label">When a task is finished</label>
       <div className="seg" role="group" aria-label="When a task is finished">
         <button type="button" aria-pressed={mode === 'local'} onClick={() => setMode('local')}>
@@ -327,6 +429,7 @@ function NewTask({ p, agents, onDone }: { p: Project; agents: AgentInfo[] | null
   const [title, setTitle] = useState('');
   const [prompt, setPrompt] = useState('');
   const [agent, setAgent] = useState<AgentKind>(firstUsable(agents, p.defaultAgent));
+  const [model, setModel] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const titleRef = useRef<HTMLInputElement>(null);
@@ -338,7 +441,7 @@ function NewTask({ p, agents, onDone }: { p: Project; agents: AgentInfo[] | null
     setBusy(true);
     setError(undefined);
     try {
-      const runId = await req<string>({ action: 'newRun', projectId: p.id, title: title.trim(), prompt: prompt.trim(), agent });
+      const runId = await req<string>({ action: 'newRun', projectId: p.id, title: title.trim(), prompt: prompt.trim(), agent, model: model || undefined });
       onDone();
       openRun(runId);
     } catch (e) {
@@ -364,7 +467,7 @@ function NewTask({ p, agents, onDone }: { p: Project; agents: AgentInfo[] | null
         onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && submit()}
       />
       <label className="field-label">Agent</label>
-      <AgentChoice agents={agents} value={agent} onChange={setAgent} />
+      <AgentModelPicker agents={agents} agent={agent} model={model} onAgent={setAgent} onModel={setModel} />
       {error && (
         <div className="notice error" role="alert">
           {error}
@@ -411,11 +514,38 @@ function AgentsPane({ agents }: { agents: AgentInfo[] | null }) {
                 : a.loggedIn === false
                   ? ['waiting', 'Sign in needed']
                   : ['done', `Ready${a.version ? ` · ${a.version.replace(/\s*\(.*\)$/, '').replace(/^[a-z-]+\s/i, '')}` : ''}`];
+            const usable = a.installed && a.verified;
             return (
-              <li key={a.kind} title={a.note ?? ''}>
+              <li key={a.kind} title={a.note ?? ''} className={a.isDefault ? 'is-main' : ''}>
                 <span className={`dot ${cls}`} aria-hidden="true" />
                 <span className="agent-name">{a.label}</span>
-                <span className="muted small">{text}</span>
+                <span className="muted small agent-state">{text}</span>
+                {a.isDefault ? (
+                  <span className="main-controls">
+                    <span className="tag">main</span>
+                    {(a.models?.length ?? 0) > 0 && (
+                      <select
+                        className="mini"
+                        aria-label={`Default model for ${a.label}`}
+                        value={a.defaultModel ?? ''}
+                        onChange={(e) => req({ action: 'setDefaultAgent', agent: a.kind, model: e.target.value })}
+                      >
+                        <option value="">CLI default</option>
+                        {a.models!.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </span>
+                ) : (
+                  usable && (
+                    <button className="quiet make-main" title={`Use ${a.label} for new projects and tasks`} onClick={() => req({ action: 'setDefaultAgent', agent: a.kind })}>
+                      Make main
+                    </button>
+                  )
+                )}
               </li>
             );
           })}
@@ -432,7 +562,7 @@ function shortPath(p: string): string {
 
 const CSS = `
 .ws { padding: 14px 12px 24px; display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
-.ws-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 2px 4px; }
+.ws-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 8px; padding: 2px 4px; }
 .ws-head h1 { font-size: 22px; line-height: 1.15; }
 .pulse-line { margin: 5px 0 0; font-size: 12px; }
 .pulse-line > span { white-space: nowrap; }
@@ -444,7 +574,10 @@ const CSS = `
 
 .project { padding: 12px 12px 8px; }
 .project-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
-.project-title { min-width: 0; }
+.project-title { min-width: 0; cursor: pointer; border-radius: 10px; margin: -4px -6px; padding: 4px 6px; transition: background 0.15s; }
+.project-title:hover { background: rgba(255, 255, 255, 0.55); }
+.info-hint { font-family: var(--sans); font-size: 14px; color: var(--lichen); opacity: 0; transition: opacity 0.15s, transform 0.15s; display: inline-block; }
+.project-title:hover .info-hint, .project-title:focus-visible .info-hint { opacity: 1; transform: translateX(2px); }
 .project-title h2 { font-size: 17px; line-height: 1.2; }
 .path { color: var(--lichen); font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-actions { position: relative; display: flex; gap: 2px; align-items: center; flex: none; }
@@ -485,6 +618,16 @@ button { white-space: nowrap; }
 .agents ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .agents li { display: flex; align-items: center; gap: 8px; }
 .agent-name { font-weight: 500; min-width: 58px; }
+.agent-state { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.main-controls { display: inline-flex; gap: 6px; align-items: center; flex: none; }
+.tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fern); background: rgba(47, 107, 79, 0.1); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+.main-controls .tag { margin-left: 0; }
+select.mini { width: auto; padding: 1px 6px; font-size: 11.5px; border-radius: 8px; }
+.make-main { padding: 1px 9px; font-size: 11.5px; opacity: 0; transition: opacity 0.15s; }
+.agents li:hover .make-main, .make-main:focus-visible { opacity: 1; }
+.choice-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.55); border: 1px solid var(--line); }
+.choice-line strong { font-weight: 600; }
+.picker-open .input-row select { flex: 1; min-width: 0; }
 `;
 
 export const WORKSPACE_CSS = scope(CSS, '.ws');

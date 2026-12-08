@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { createAdapters } from './adapters';
 import { clearResolveCache } from './adapters/process';
 import { ensureDir } from './core/fsutil';
-import { getLongPaths, setLongPaths } from './core/git';
+import { getLongPaths, initRepo, repoTopLevel, setLongPaths } from './core/git';
 import { HarnessPaths, repoPaths } from './core/paths';
 import { CONTEXT_TEMPLATE, ProjectRegistry } from './core/registry';
 import { AuditLog } from './core/state';
@@ -20,11 +20,12 @@ import { RemindersRequest, RemindersView } from './ui/remindersView';
 import { AppPanels } from './ui/appPanel';
 import { Port, StateHub } from './ui/hub';
 import { TodoStore } from './core/todos';
-import { AgentInfo, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
+import { AgentInfo, KNOWN_MODELS, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const out = vscode.window.createOutputChannel('Meta-Harness', { log: true });
   const cfg = () => vscode.workspace.getConfiguration('metaharness');
+  const defaultAgent = (): AgentKind => cfg().get<AgentKind>('defaultAgent') ?? 'claude';
 
   const paths = new HarnessPaths(cfg().get<string>('home') || '~/MetaHarness');
   ensureDir(paths.home);
@@ -78,7 +79,11 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   sup.on('changed', (what: 'projects' | 'todos') => (what === 'projects' ? registry.reload() : todos.reload()));
   ctx.subscriptions.push(
     vscode.window.onDidChangeWindowState((w) => sup.setFocused(w.focused)),
-    vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('metaharness') && sup.pushSettings()),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (!e.affectsConfiguration('metaharness')) return;
+      sup.pushSettings();
+      workspaceHub.refresh();
+    }),
   );
   sup.on('connection', (up: boolean) => up && sup.setFocused(vscode.window.state.focused));
   void sup.connect().catch((e: Error) => {
@@ -141,7 +146,13 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const workspaceHub = new StateHub<WorkspaceRequest>(
     () => ({
       projects: registry.list().map((p) => ({ ...p, runs: sup.runs(p.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) })),
-      agents: agentInfo,
+      agents:
+        agentInfo?.map((a) => ({
+          ...a,
+          isDefault: a.kind === defaultAgent(),
+          defaultModel: cfg().get<string>(`agents.${a.kind}.model`) ?? '',
+          models: KNOWN_MODELS[a.kind],
+        })) ?? null,
       paused: sup.paused,
       // "readOnly" now means: not connected to the background process (yet, or right now).
       readOnly: !sup.connected,
@@ -172,6 +183,16 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   // Meta-Harness tabs (any number, in any editor group; restored after a reload).
   const tabs = new AppPanels(ctx.extensionUri, { workspace: workspaceHub, reminders: remindersHub, chat: panels });
   panels.openTab = (runId) => tabs.create(runId);
+  // A task typed into a project's overview: that project's agent with its default model.
+  panels.startTask = async (projectId, text) => {
+    const project = registry.get(projectId);
+    if (!project) throw new Error('That project is no longer registered.');
+    const firstLine = text.trim().split('\n')[0].replace(/^#+\s*/, '');
+    const title = firstLine.length > 60 ? `${firstLine.slice(0, 57)}…` : firstLine;
+    const model = cfg().get<string>(`agents.${project.defaultAgent}.model`) || undefined;
+    const run = await sup.createRun({ projectId, agent: project.defaultAgent, title, prompt: text.trim(), model });
+    return run.runId;
+  };
   ctx.subscriptions.push(vscode.window.registerWebviewPanelSerializer(AppPanels.viewType, tabs));
 
   startLiveReload(ctx, {
@@ -204,7 +225,26 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   status.show();
 
   /** Register a repo (shared by the sidebar form and the Add Project command). */
-  const addProject = async (folder: string, agent: AgentKind, finishMode: FinishMode): Promise<Project> => {
+  const addProject = async (folder: string, agent: AgentKind, finishMode: FinishMode): Promise<Project | undefined> => {
+    if (!fs.existsSync(folder)) throw new Error(`There's no folder at ${folder}.`);
+    // Not a repo yet: offer to make it one (agents need git for their own branches and worktrees).
+    if (!(await repoTopLevel(folder))) {
+      const name = path.basename(folder);
+      const ok = await vscode.window.showWarningMessage(
+        `Turn "${name}" into a git repository?`,
+        {
+          modal: true,
+          detail:
+            `Meta-Harness gives every task its own git branch, so a project has to be a git repository. ` +
+            `This runs "git init" in ${folder} and makes a first commit of the files that are there now` +
+            `${fs.existsSync(path.join(folder, '.gitignore')) ? ' (respecting its .gitignore)' : ', after adding a starter .gitignore that leaves out node_modules, .env files and logs'}. Nothing is pushed anywhere.`,
+        },
+        'Initialize Git and Add',
+      );
+      if (!ok) return undefined;
+      const r = await initRepo(folder);
+      out.info(`git init in ${folder}: first commit with ${r.files} file(s)${r.wroteGitignore ? ', starter .gitignore written' : ''}`);
+    }
     const project = await registry.add({
       folder,
       defaultAgent: agent,
@@ -229,7 +269,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     const project = todo.projectId ? registry.get(todo.projectId) : undefined;
     if (!project) throw new Error('Pick a project for this to-do first, so an agent knows where to work.');
     const title = todo.text.length > 60 ? `${todo.text.slice(0, 57)}…` : todo.text;
-    const run = await sup.createRun({ projectId: project.id, agent: project.defaultAgent, title, prompt: todo.text });
+    const model = cfg().get<string>(`agents.${project.defaultAgent}.model`) || undefined;
+    const run = await sup.createRun({ projectId: project.id, agent: project.defaultAgent, title, prompt: todo.text, model });
     todos.update(id, { runId: run.runId });
     return run.runId;
   };
@@ -298,17 +339,20 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         return picked?.[0]?.fsPath;
       }
       case 'addProject':
-        await addProject(expandHomePath(r.folder), r.agent, r.finishMode);
-        return;
+        // undefined = the user declined to turn the folder into a repo; the form stays open.
+        return (await addProject(expandHomePath(r.folder), r.agent, r.finishMode))?.id;
       case 'removeProject':
         return vscode.commands.executeCommand('metaharness.removeProject', r.projectId);
       case 'newRun': {
         // The page opens the new task itself (in its own Chat pane, or via openRun from the side bar).
-        const run = await sup.createRun({ projectId: r.projectId, agent: r.agent, title: r.title, prompt: r.prompt });
+        const run = await sup.createRun({ projectId: r.projectId, agent: r.agent, title: r.title, prompt: r.prompt, model: r.model || undefined });
         return run.runId;
       }
       case 'openRun':
         panels.open(r.runId, from?.kind === 'sidebar' ? 'sidebar' : undefined);
+        return;
+      case 'openProject':
+        panels.openProject(r.projectId, from?.kind === 'sidebar' ? 'sidebar' : undefined);
         return;
       case 'runCommand':
         return vscode.commands.executeCommand(`metaharness.${r.command}`, r.runId);
@@ -321,6 +365,11 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         return;
       case 'refreshAgents':
         await detectAgents();
+        return;
+      case 'setDefaultAgent':
+        await cfg().update('defaultAgent', r.agent, vscode.ConfigurationTarget.Global);
+        if (r.model !== undefined) await cfg().update(`agents.${r.agent}.model`, r.model, vscode.ConfigurationTarget.Global);
+        workspaceHub.refresh();
         return;
       case 'takeOver':
         return vscode.commands.executeCommand('workbench.action.reloadWindow');
@@ -396,7 +445,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     );
     if (!finish) return;
     const project = await addProject(folder[0].fsPath, agent, finish.mode);
-    void vscode.window.showInformationMessage(`Added ${project.name}.`);
+    if (project) void vscode.window.showInformationMessage(`Added ${project.name}.`);
   });
 
   reg('metaharness.removeProject', async (arg) => {

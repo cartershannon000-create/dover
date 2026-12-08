@@ -1,5 +1,6 @@
 import { execFile } from 'child_process';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { ensureDir } from './fsutil';
 
@@ -112,4 +113,45 @@ export async function getLongPaths(repo: string): Promise<boolean> {
 
 export async function setLongPaths(repo: string): Promise<void> {
   await git(repo, ['config', 'core.longpaths', 'true']);
+}
+
+/** Starter .gitignore for a folder that's being turned into a repo, so the first commit skips the usual junk and secrets. */
+export const STARTER_GITIGNORE = `node_modules/
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+*.log
+`;
+
+/**
+ * Turn a plain folder into a git repo that Meta-Harness can branch from: `git init -b main`,
+ * a starter .gitignore if there is none, and a first commit of what's there (an empty one if
+ * the folder is empty). Only called after the user confirms.
+ */
+export async function initRepo(dir: string): Promise<{ wroteGitignore: boolean; files: number }> {
+  if (await repoTopLevel(dir)) throw new GitError(`${dir} is already inside a git repository`);
+  const abs = path.resolve(dir);
+  if (abs === path.resolve(os.homedir()) || abs === path.parse(abs).root) throw new GitError(`Won't turn ${abs} into a repository; choose a project folder inside it`);
+  if (!fs.statSync(abs).isDirectory()) throw new GitError(`${abs} is not a folder`);
+  await git(dir, ['init', '-q', '-b', 'main']);
+  const ignore = path.join(dir, '.gitignore');
+  const wroteGitignore = !fs.existsSync(ignore);
+  if (wroteGitignore) fs.writeFileSync(ignore, STARTER_GITIGNORE);
+  await git(dir, ['add', '-A']);
+  const files = (await git(dir, ['diff', '--cached', '--name-only'])).split('\n').filter(Boolean).length;
+  const ident = await hasIdentity(dir);
+  // Without a configured identity git refuses to commit; use a neutral one rather than fail.
+  const who = ident ? [] : ['-c', 'user.name=Meta-Harness', '-c', 'user.email=metaharness@localhost'];
+  await git(dir, [...who, 'commit', '-q', '--allow-empty', '-m', 'Initial commit']);
+  return { wroteGitignore, files };
+}
+
+async function hasIdentity(dir: string): Promise<boolean> {
+  try {
+    return !!(await git(dir, ['config', 'user.email'])).trim();
+  } catch {
+    return false;
+  }
 }
