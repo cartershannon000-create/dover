@@ -14,7 +14,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 ---
 
-## WP-01 Preview harness for the panes · Ready
+## WP-01 Preview harness for the panes · Done
 
 **Why:** agents (and the owner) need to see UI changes without launching VS Code.
 
@@ -26,6 +26,8 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - Output goes to `preview-out/` (gitignored).
 
 **Done when:** one command writes the PNGs; a fixture with a type error fails `npm run typecheck`; and the README gains a short "Preview the UI" section.
+
+**As built:** `scripts/preview/{fixtures.ts,mock.ts,run.mjs}`. Each page renders inside an iframe of the exact size, because headless Chrome won't make a window narrower than about 500 px. Arguments filter by name. The first run caught side panes overflowing a 900 px tab (fixed: they now shrink to 220 px before Chat does).
 
 ## WP-02 Pick up registry and state changes from other windows · Ready
 

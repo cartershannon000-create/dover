@@ -25,6 +25,13 @@ MH_SMOKE=1 npx vitest run test/smoke.claude.test.ts   # real Claude run, a few H
 
 Open this folder in VS Code and press **F5** ("Run Meta-Harness") to start an Extension Development Host.
 
+## Preview the UI
+
+    npm run build && npm run preview          # every page
+    npm run preview -- tab-900 sidebar         # only names containing these
+
+This renders each pane with mock data to `preview-out/*.png` (Meta-Harness tab at 1400, 900 and 520 px; side-bar sections at 340 px; empty and connecting states) using headless Chrome or Edge. Set `CHROME_PATH` to use another browser. The mock data is in `scripts/preview/fixtures.ts` and is typed against the real messages, so a protocol change breaks `npm run typecheck` until the fixtures follow.
+
 ## Try it in a sandbox
 
     npm run sandbox             # build, install, and open a separate test window

@@ -51,13 +51,19 @@
         "command": "metaharness.open",
         "title": "Open",
         "category": "Meta-Harness",
-        "icon": { "light": "media/icon-light.svg", "dark": "media/icon-dark.svg" }
+        "icon": {
+          "light": "media/icon-light.svg",
+          "dark": "media/icon-dark.svg"
+        }
       },
       {
         "command": "metaharness.openNewTab",
         "title": "Open in New Tab",
         "category": "Meta-Harness",
-        "icon": { "light": "media/icon-light.svg", "dark": "media/icon-dark.svg" }
+        "icon": {
+          "light": "media/icon-light.svg",
+          "dark": "media/icon-dark.svg"
+        }
       },
       {
         "command": "metaharness.openSidebar",
@@ -146,7 +152,7 @@
       },
       {
         "command": "metaharness.finishRun",
-        "title": "Finish…",
+        "title": "Finish\u2026",
         "category": "Meta-Harness",
         "icon": "$(check)"
       },
@@ -158,19 +164,19 @@
       },
       {
         "command": "metaharness.mergeRun",
-        "title": "Merge into Base Branch…",
+        "title": "Merge into Base Branch\u2026",
         "category": "Meta-Harness",
         "icon": "$(git-merge)"
       },
       {
         "command": "metaharness.discardRun",
-        "title": "Discard Work…",
+        "title": "Discard Work\u2026",
         "category": "Meta-Harness",
         "icon": "$(trash)"
       },
       {
         "command": "metaharness.markDone",
-        "title": "Mark Done Without Merging…",
+        "title": "Mark Done Without Merging\u2026",
         "category": "Meta-Harness"
       },
       {
@@ -285,7 +291,12 @@
         },
         "metaharness.defaultAgent": {
           "type": "string",
-          "enum": ["claude", "codex", "cursor", "copilot"],
+          "enum": [
+            "claude",
+            "codex",
+            "cursor",
+            "copilot"
+          ],
           "default": "claude",
           "description": "Your main agent: pre-selected for new projects and tasks (you can change it per task)."
         },
@@ -353,7 +364,7 @@
           "type": "number",
           "default": 10,
           "minimum": 1,
-          "description": "How often open pull requests are checked; merged or closed PRs get their worktree and local branch removed (spec §4.9)."
+          "description": "How often open pull requests are checked; merged or closed PRs get their worktree and local branch removed (spec \u00a74.9)."
         },
         "metaharness.revealOnStartup": {
           "type": "boolean",
@@ -365,6 +376,7 @@
   },
   "scripts": {
     "build": "node esbuild.mjs",
+    "preview": "node scripts/preview/run.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc -p . --noEmit",
     "sandbox": "bash scripts/sandbox.sh",

@@ -219,7 +219,7 @@ function Pane(props: {
       <section
         className={`pane glass p-${id} ${collapsed ? 'collapsed' : ''} ${rail ? 'rail' : ''} ${grow ? 'grow' : ''}`}
         hidden={hidden}
-        style={width ? { width, flex: 'none' } : undefined}
+        style={width ? { flex: `0 1 ${width}px` } : undefined}
         aria-label={label}
       >
         {rail ? (
@@ -274,7 +274,7 @@ body { overflow: hidden; min-height: 0; }
 .pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; padding: 0; }
 .pane[hidden] { display: none; }
 .panes.cols .pane.grow { flex: 1; min-width: 300px; }
-.panes.cols .pane:not(.grow):not(.rail) { flex: none; }
+.panes.cols .pane:not(.grow):not(.rail) { flex: none; min-width: 220px; }
 .panes.rows .pane:not(.collapsed) { flex: 1 0 280px; }
 .panes.rows .pane.grow:not(.collapsed) { flex: 2 0 360px; }
 .panes.rows .pane.collapsed { flex: none; }

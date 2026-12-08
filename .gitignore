@@ -3,3 +3,4 @@ dist/
 *.vsix
 .metaharness/
 .watch.log
+preview-out/

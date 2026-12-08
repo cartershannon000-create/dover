@@ -376,9 +376,9 @@ function AddProject({ agents, first, onDone }: { agents: AgentInfo[] | null; fir
   return (
     <section className="glass form-card" aria-label="Add a project">
       <h2>{first ? 'Add your first project' : 'Add a project'}</h2>
-      {first && <p className="muted small lede">A project is a git repository. Each task you give an agent gets its own branch and working folder, so your checkout stays untouched.</p>}
+      {first && <p className="muted small lede">A project is a folder kept in git (if it isn't yet, you can turn it into one). Each task you give an agent gets its own branch and working folder, so your checkout stays untouched.</p>}
       <label className="field-label" htmlFor="folder">
-        Repository folder
+        Project folder
       </label>
       <div className="input-row">
         <input id="folder" className="mono" placeholder="/path/to/repo" value={folder} onChange={(e) => setFolder(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />

@@ -22,7 +22,7 @@ Run these before every commit:
     npm test          # vitest. The real-CLI smoke test is skipped unless MH_SMOKE=1; leave it off.
     npm run build     # esbuild: the extension plus the four webview bundles
 
-For UI changes, also run `npm run preview` once WP-01 has landed. It renders every pane with mock data to PNGs in `preview-out/`; look at them.
+For UI changes, also run `npm run preview` (after `npm run build`). It renders every pane with mock data to PNGs in `preview-out/`; look at them. Add a scenario to `scripts/preview/fixtures.ts` for any new state you build.
 
 ## Layout
 

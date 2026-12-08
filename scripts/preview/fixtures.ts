@@ -1,0 +1,181 @@
+// Mock data for `npm run preview`. Typed against the real messages, so a protocol change that
+// these fixtures no longer match fails `npm run typecheck`.
+
+import type { ProjectOverview } from '../../src/core/projectInfo';
+import type { HarnessEvent, HarnessEventBody, RunRecord, RunStatus } from '../../src/core/types';
+import type { RunChoice, ToWebview } from '../../src/ui/chatPanel';
+import type { RemindersSnapshot, ToReminders } from '../../src/ui/remindersView';
+import type { AgentInfo, ToWorkspace, WorkspaceSnapshot } from '../../src/ui/workspaceView';
+
+/** Which bundle a page loads, and so which channel it listens on. */
+export type Page = 'app' | 'workspace' | 'chat' | 'reminders';
+
+export interface Scenario {
+  /** File name of the PNG (without extension). */
+  name: string;
+  page: Page;
+  /** body[data-surface]: 'app' for a Meta-Harness tab, 'docked' for the side-bar chat, 'view' otherwise. */
+  surface: 'app' | 'docked' | 'view' | 'panel';
+  width: number;
+  height: number;
+  /** What a restored tab saved with vscode.setState. */
+  saved?: unknown;
+  /** Messages each pane gets in answer to its `ready`. */
+  workspace?: ToWorkspace[];
+  chat?: ToWebview[];
+  reminders?: ToReminders[];
+}
+
+const now = Date.now();
+const iso = (offsetMs = 0) => new Date(now + offsetMs).toISOString();
+const MIN = 60_000;
+const HOUR = 60 * MIN;
+
+function run(runId: string, projectId: string, packetId: string, title: string, status: RunStatus, extra: Partial<RunRecord> = {}): RunRecord {
+  return {
+    runId,
+    projectId,
+    packetId,
+    title,
+    agent: 'claude',
+    sessionId: `s-${runId}`,
+    worktree: `/Users/me/code/work/api-core.wt/${packetId}`,
+    branch: `mh/${packetId}`,
+    baseBranch: 'main',
+    status,
+    source: 'user',
+    priority: 40,
+    gitDir: '/Users/me/code/work/api-core/.git',
+    firstTurn: false,
+    resumeAttempts: 0,
+    createdAt: iso(-3 * HOUR),
+    updatedAt: iso(-5 * MIN),
+    ...extra,
+  };
+}
+
+const CLAUDE_MODELS = [
+  { id: 'opus', label: 'Opus' },
+  { id: 'sonnet', label: 'Sonnet' },
+  { id: 'haiku', label: 'Haiku' },
+];
+
+const AGENTS: AgentInfo[] = [
+  { kind: 'claude', label: 'Claude Code', installed: true, verified: true, version: '2.1.332 (Claude Code)', isDefault: true, defaultModel: 'opus', models: CLAUDE_MODELS },
+  { kind: 'codex', label: 'Codex', installed: true, verified: true, loggedIn: false, version: 'codex-cli 0.166.0', defaultModel: '', models: [] },
+  { kind: 'cursor', label: 'Cursor', installed: false, verified: false, models: [] },
+  { kind: 'copilot', label: 'Copilot', installed: false, verified: false, models: [] },
+];
+
+const API_RUNS: RunRecord[] = [
+  run('a', 'p1', '0007', 'Fix token refresh race', 'running', { model: 'opus' }),
+  run('b', 'p1', '0006', 'Add retry to webhook sender', 'review'),
+  run('c', 'p1', '0005', 'Upgrade pg driver', 'failed', { lastError: 'Tests failed: 3 of 212' }),
+  run('d', 'p1', '0004', 'Rename config keys', 'done', { outcome: 'merged', worktreeRemoved: true }),
+];
+const BILLING_RUNS: RunRecord[] = [
+  run('e', 'p2', '0012', 'Invoice PDF layout', 'pr_open', { agent: 'codex', prUrl: 'https://github.com/example/billing-web/pull/4' }),
+  run('f', 'p2', '0013', 'Dark mode tokens', 'queued', { agent: 'codex' }),
+];
+
+const WORKSPACE: WorkspaceSnapshot = {
+  paused: false,
+  readOnly: false,
+  canTakeOver: false,
+  agents: AGENTS,
+  projects: [
+    { id: 'p1', name: 'api-core', repoPath: '/Users/me/code/work/api-core', defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-30 * 24 * HOUR), runs: API_RUNS },
+    { id: 'p2', name: 'billing-web', repoPath: '/Users/me/code/work/billing-web', defaultAgent: 'codex', finishMode: 'pr', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-20 * 24 * HOUR), runs: BILLING_RUNS },
+  ],
+};
+
+const EMPTY_WORKSPACE: WorkspaceSnapshot = { ...WORKSPACE, projects: [] };
+
+let seq = 0;
+const ev = (body: HarnessEventBody): HarnessEvent => ({ ...body, ts: iso(-10 * MIN + seq * 20_000), seq: seq++ });
+
+const EVENTS: HarnessEvent[] = [
+  ev({ t: 'session', sessionId: 's-a', model: 'claude-opus-5-5' }),
+  ev({ t: 'text', role: 'user', text: 'The refresh token is sometimes used twice when two requests expire at once. Make refresh single-flight and add a test.' }),
+  ev({ t: 'text', role: 'assistant', text: "I'll look at how `refreshToken()` is called from the HTTP client first." }),
+  ev({ t: 'tool_call', id: 't1', name: 'Grep', input: { pattern: 'refreshToken\\(' } }),
+  ev({ t: 'tool_result', id: 't1', ok: true, output: 'src/http/client.ts:42\nsrc/auth/session.ts:88' }),
+  ev({ t: 'tool_call', id: 't2', name: 'Edit', input: { file_path: 'src/auth/session.ts' } }),
+  ev({ t: 'tool_result', id: 't2', ok: true }),
+  ev({
+    t: 'text',
+    role: 'assistant',
+    text: 'Both callers race on an expired token. I wrapped the refresh in a shared promise so concurrent callers await the same request:\n```ts\nif (!this.inflight) this.inflight = this.doRefresh().finally(() => (this.inflight = undefined));\nreturn this.inflight;\n```\nNow running the tests.',
+  }),
+  ev({ t: 'tool_call', id: 't3', name: 'Bash', input: { command: 'npm test -- auth' } }),
+  ev({ t: 'usage', inputTokens: 18234, outputTokens: 1290, costUsd: 0.0412 }),
+];
+
+const CHOICES: RunChoice[] = [
+  { runId: 'a', label: 'api-core · Fix token refresh race', status: 'running' },
+  { runId: 'b', label: 'api-core · Add retry to webhook sender', status: 'review' },
+  { runId: 'e', label: 'billing-web · Invoice PDF layout', status: 'pr_open' },
+];
+const PROJECT_CHOICES = [
+  { id: 'p1', name: 'api-core' },
+  { id: 'p2', name: 'billing-web' },
+];
+
+const choices: ToWebview = { type: 'choices', runs: CHOICES, projects: PROJECT_CHOICES };
+const runChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[0], events: EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false }];
+
+const OVERVIEW: ProjectOverview = {
+  id: 'p1',
+  name: 'api-core',
+  repoPath: '/Users/me/code/work/api-core',
+  defaultAgent: 'claude',
+  finishMode: 'local',
+  permissionProfile: 'auto',
+  git: { branch: 'main', changed: 2, lastCommit: { sha: 'a1b2c3d', subject: 'Merge mh/0004: Rename config keys', when: '2 hours ago' } },
+  context:
+    '# Project Context\n\n## Current state\nAuth service for the billing platform. Token refresh is being made **single-flight**; the webhook sender gets retries.\n\n## Key decisions\n- Postgres 16, `pg` driver 8.x\n- All tokens via `SessionStore`, never cached in handlers\n\n## Next steps\n1. Land the refresh race fix\n2. Upgrade the pg driver',
+  counts: { working: 1, open: 3, finished: 1 },
+  openRuns: API_RUNS.filter((r) => r.status !== 'done').map((r) => ({ runId: r.runId, packetId: r.packetId, title: r.title, status: r.status })),
+  results: [{ packetId: '0004', title: 'Rename config keys', status: 'done', when: '2 hours ago', summary: 'Renamed AUTH_* keys to SESSION_*, kept the old names as aliases for one release, and updated the docs.' }],
+};
+
+const REMINDERS: RemindersSnapshot = {
+  readOnly: false,
+  projects: PROJECT_CHOICES,
+  todos: [
+    { id: '1', text: 'Check the webhook retry PR before standup', projectId: 'p1', due: iso(-25 * MIN), done: false, createdAt: iso(-HOUR) },
+    { id: '2', text: 'Ask about the pg upgrade window', due: iso(2 * HOUR), done: false, createdAt: iso(-HOUR) },
+    { id: '3', text: 'Add rate limiting to the export endpoint', projectId: 'p2', due: iso(26 * HOUR), done: false, createdAt: iso(-HOUR) },
+    { id: '4', text: 'Write the Q1 agent-usage summary', done: false, createdAt: iso(-HOUR) },
+    { id: '5', text: 'Clean up stale feature flags', projectId: 'p1', done: false, createdAt: iso(-HOUR), runId: 'a', runStatus: 'running' },
+    { id: '6', text: 'Renew the staging cert', done: true, doneAt: iso(-HOUR), createdAt: iso(-24 * HOUR) },
+  ],
+};
+
+const ws = (state: WorkspaceSnapshot): ToWorkspace[] => [{ type: 'state', state }];
+const rem = (state: RemindersSnapshot): ToReminders[] => [{ type: 'state', state }];
+
+const tab = (name: string, width: number, chat: ToWebview[] = runChat): Scenario => ({
+  name,
+  page: 'app',
+  surface: 'app',
+  width,
+  height: 860,
+  workspace: ws(WORKSPACE),
+  chat,
+  reminders: rem(REMINDERS),
+});
+
+export const SCENARIOS: Scenario[] = [
+  tab('tab-1400', 1400),
+  tab('tab-900', 900),
+  tab('tab-520', 520),
+  tab('tab-project-1400', 1400, [choices, { type: 'project', info: OVERVIEW }]),
+  { name: 'sidebar-workspace', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE) },
+  { name: 'sidebar-chat', page: 'chat', surface: 'docked', width: 340, height: 900, chat: runChat },
+  { name: 'sidebar-reminders', page: 'reminders', surface: 'view', width: 340, height: 900, reminders: rem(REMINDERS) },
+  { name: 'empty-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE) },
+  { name: 'empty-chat', page: 'chat', surface: 'docked', width: 340, height: 600, chat: [{ ...choices, runs: [] }, { type: 'empty' }] },
+  { name: 'empty-reminders', page: 'reminders', surface: 'view', width: 340, height: 600, reminders: rem({ ...REMINDERS, todos: [] }) },
+  { name: 'connecting-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws({ ...WORKSPACE, agents: null, readOnly: true }) },
+];
