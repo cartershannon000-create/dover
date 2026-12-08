@@ -1,0 +1,337 @@
+{
+  "name": "metaharness",
+  "displayName": "Meta-Harness",
+  "description": "Orchestrate Claude Code, Codex, Cursor and Copilot agents across many repos from one VS Code window.",
+  "version": "0.1.0",
+  "publisher": "local",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "metaharness",
+          "title": "Meta-Harness",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "metaharness": [
+        {
+          "type": "webview",
+          "id": "metaharness.workspace",
+          "name": "Workspace"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "metaharness.addProject",
+        "title": "Add Project",
+        "category": "Meta-Harness",
+        "icon": "$(add)"
+      },
+      {
+        "command": "metaharness.removeProject",
+        "title": "Remove Project",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.newRun",
+        "title": "New Agent Run",
+        "category": "Meta-Harness",
+        "icon": "$(play)"
+      },
+      {
+        "command": "metaharness.openRun",
+        "title": "Open Chat",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.interruptRun",
+        "title": "Stop Current Turn",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.resumeRun",
+        "title": "Resume",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.cancelRun",
+        "title": "Cancel Run",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.openTerminal",
+        "title": "Open in Terminal",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.revealWorktree",
+        "title": "Reveal Worktree",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.openContext",
+        "title": "Open CONTEXT.md",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.openTranscript",
+        "title": "Open Transcript",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.stopAll",
+        "title": "Stop All Agents",
+        "category": "Meta-Harness",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "metaharness.togglePause",
+        "title": "Pause / Resume Dispatch",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.showAuth",
+        "title": "Agent CLI Status",
+        "category": "Meta-Harness",
+        "icon": "$(key)"
+      },
+      {
+        "command": "metaharness.refresh",
+        "title": "Refresh Workspace",
+        "category": "Meta-Harness",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "metaharness.finishRun",
+        "title": "Finish…",
+        "category": "Meta-Harness",
+        "icon": "$(check)"
+      },
+      {
+        "command": "metaharness.reviewDiff",
+        "title": "Review Diff",
+        "category": "Meta-Harness",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "metaharness.mergeRun",
+        "title": "Merge into Base Branch…",
+        "category": "Meta-Harness",
+        "icon": "$(git-merge)"
+      },
+      {
+        "command": "metaharness.discardRun",
+        "title": "Discard Work…",
+        "category": "Meta-Harness",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "metaharness.markDone",
+        "title": "Mark Done Without Merging…",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.cleanupRun",
+        "title": "Remove Worktree",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.openPr",
+        "title": "Open Pull Request",
+        "category": "Meta-Harness",
+        "icon": "$(git-pull-request)"
+      },
+      {
+        "command": "metaharness.checkPr",
+        "title": "Check Pull Request Now",
+        "category": "Meta-Harness",
+        "icon": "$(refresh)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "metaharness.refresh",
+          "when": "view == metaharness.workspace",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Meta-Harness",
+      "properties": {
+        "metaharness.home": {
+          "type": "string",
+          "default": "~/MetaHarness",
+          "description": "Central Meta-Harness folder (registry, supervisor state, audit log)."
+        },
+        "metaharness.cos.agent": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "cursor",
+            "copilot"
+          ],
+          "default": "claude",
+          "description": "CLI that runs the Chief of Staff (D11)."
+        },
+        "metaharness.cos.model": {
+          "type": "string",
+          "default": "",
+          "description": "Model override for the Chief of Staff (empty = CLI default)."
+        },
+        "metaharness.summarizer.agent": {
+          "type": "string",
+          "enum": [
+            "claude",
+            "codex",
+            "cursor",
+            "copilot"
+          ],
+          "default": "claude",
+          "description": "CLI that writes session summaries (D14)."
+        },
+        "metaharness.summarizer.model": {
+          "type": "string",
+          "default": "haiku",
+          "description": "Model for the summarizer."
+        },
+        "metaharness.limits.maxRunning": {
+          "type": "number",
+          "default": 4,
+          "minimum": 1,
+          "description": "Max project agents running at once across all projects (D6)."
+        },
+        "metaharness.limits.maxPerProject": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "description": "Max project agents running at once per project (D6)."
+        },
+        "metaharness.resume.maxAttempts": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "description": "Consecutive interrupts before a run is marked stalled (D9)."
+        },
+        "metaharness.daily.time": {
+          "type": "string",
+          "default": "18:00",
+          "description": "Daily summary time, HH:MM (D15)."
+        },
+        "metaharness.issues.pollMinutes": {
+          "type": "number",
+          "default": 15,
+          "description": "GitHub issue poll interval (D13)."
+        },
+        "metaharness.permissions.defaultProfile": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "ask"
+          ],
+          "default": "auto",
+          "description": "Default permission profile for new projects."
+        },
+        "metaharness.agents.claude.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the claude binary (empty = auto-detect)."
+        },
+        "metaharness.agents.codex.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the codex binary (empty = auto-detect)."
+        },
+        "metaharness.agents.cursor.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the cursor-agent binary (empty = auto-detect)."
+        },
+        "metaharness.agents.copilot.path": {
+          "type": "string",
+          "default": "",
+          "description": "Path to the copilot binary (empty = auto-detect)."
+        },
+        "metaharness.agents.claude.useWsl": {
+          "type": "boolean",
+          "default": false,
+          "description": "Windows only: run claude inside WSL (D8)."
+        },
+        "metaharness.agents.codex.useWsl": {
+          "type": "boolean",
+          "default": false,
+          "description": "Windows only: run codex inside WSL (D8)."
+        },
+        "metaharness.agents.cursor.useWsl": {
+          "type": "boolean",
+          "default": false,
+          "description": "Windows only: run cursor-agent inside WSL (D8)."
+        },
+        "metaharness.agents.copilot.useWsl": {
+          "type": "boolean",
+          "default": false,
+          "description": "Windows only: run copilot inside WSL (D8)."
+        },
+        "metaharness.pr.pollMinutes": {
+          "type": "number",
+          "default": 10,
+          "minimum": 1,
+          "description": "How often open pull requests are checked; merged or closed PRs get their worktree and local branch removed (spec §4.9)."
+        },
+        "metaharness.revealOnStartup": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open the Meta-Harness panel when the window starts (used by the test sandbox)."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc -p . --noEmit",
+    "sandbox": "bash scripts/sandbox.sh",
+    "test": "vitest run",
+    "package": "npm run build -- --production && vsce package --no-dependencies --allow-missing-repository --skip-license"
+  },
+  "dependencies": {
+    "cross-spawn": "^7.0.6"
+  },
+  "devDependencies": {
+    "@types/cross-spawn": "^6.0.6",
+    "@types/node": "^20.14.0",
+    "@types/react": "^18.3.3",
+    "@types/react-dom": "^18.3.0",
+    "@types/vscode": "~1.90.0",
+    "@vscode/vsce": "^3.2.0",
+    "esbuild": "^0.24.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.6.0",
+    "vitest": "^2.1.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "Meta-Harness only acts on repos you register and on commands you run; it does not execute code from the open workspace folder."
+    },
+    "virtualWorkspaces": false
+  }
+}
