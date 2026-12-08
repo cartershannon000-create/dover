@@ -16,6 +16,15 @@ const builds = [
     target: 'node18',
     external: ['vscode'],
   },
+  {
+    ...common,
+    // The background process (D25): plain Node, no vscode; started with VS Code's own runtime.
+    entryPoints: ['src/daemon/main.ts'],
+    outfile: 'dist/daemon.js',
+    platform: 'node',
+    format: 'cjs',
+    target: 'node18',
+  },
   ...[
     ['webview/entries/chat.tsx', 'dist/webview.js'],
     ['webview/entries/workspace.tsx', 'dist/workspace.js'],

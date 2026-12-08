@@ -72,6 +72,10 @@ If a merged change breaks the copy of Meta-Harness you're running, go back to th
 
 Reloading the window resumes interrupted agents automatically. After three interrupts in a row, a run is marked stalled instead.
 
+## Background process
+
+Agents run in a small Meta-Harness background process, not in a VS Code window (D25). Every window can do everything, and agents keep working when you reload or close a window. The process starts on its own when a window needs it, and stops after 10 minutes with no windows and no work. Its log is `~/MetaHarness/daemon.log`.
+
 ## Where things are stored
 
 - `~/MetaHarness/`: `projects.json`, `state.json`, `supervisor.lock`, `audit/dispatch.jsonl`, `cos/`

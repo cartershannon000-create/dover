@@ -57,20 +57,7 @@ export function WorkspaceApp() {
       </header>
 
       {s.paused && !s.readOnly && <div className="notice info">Dispatch is paused. Queued agents wait until you resume.</div>}
-      {s.readOnly && (
-        <div className="notice info">
-          Another VS Code window is running your agents, so this one is view-only.
-          {s.canTakeOver ? (
-            <div className="row-gap">
-              <button className="primary" onClick={() => req({ action: 'takeOver' })}>
-                Run agents from this window
-              </button>
-            </div>
-          ) : (
-            <div className="muted small">Close that window to run agents from here.</div>
-          )}
-        </div>
-      )}
+      {s.readOnly && <div className="notice info">Connecting to the Meta-Harness background process…</div>}
 
       {s.projects.map((p) => (
         <ProjectCard key={p.id} p={p} agents={s.agents} readOnly={s.readOnly} />

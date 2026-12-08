@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { AdapterRegistry } from '../adapters';
 import { ProjectRegistry } from '../core/registry';
-import { Supervisor } from '../core/supervisor';
+import type { RemoteSupervisor } from '../daemon/client';
 import { readTranscript } from '../core/transcript';
 import { HarnessEvent, RunRecord } from '../core/types';
 import type { Port } from './hub';
@@ -74,7 +74,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
 
   constructor(
     private readonly extensionUri: vscode.Uri,
-    private readonly sup: Supervisor,
+    private readonly sup: RemoteSupervisor,
     private readonly registry: ProjectRegistry,
     private readonly adapters: AdapterRegistry,
   ) {
@@ -88,6 +88,12 @@ export class ChatPanels implements vscode.WebviewViewProvider {
       this.postChoices();
     });
     registry.on('change', () => this.postChoices());
+    // After (re)connecting to the background process, reload every chat from its transcript so
+    // nothing said while disconnected is missing, and the "connecting" notice clears.
+    sup.on('connection', () => {
+      for (const surface of this.surfaces) this.pushSurface(surface);
+      for (const runId of this.panels.keys()) this.postInit(runId, (m) => void this.panels.get(runId)?.webview.postMessage(m));
+    });
   }
 
   /** The side bar's Chat section. */
@@ -217,7 +223,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   private async handle(runId: string, msg: FromWebview): Promise<void> {
     switch (msg.type) {
       case 'send':
-        if (msg.text.trim()) this.sup.send(runId, msg.text.trim());
+        if (msg.text.trim()) await this.sup.send(runId, msg.text.trim());
         return;
       case 'command':
         // Same commands as the command palette, so dialogs and confirmations are shared.
@@ -245,7 +251,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
       events: project ? readTranscript(project.repoPath, runId) : [],
       projectName: project?.name ?? run.projectId,
       agentLabel: this.adapters[run.agent].label,
-      readOnly: this.sup.readOnly,
+      readOnly: !this.sup.connected,
     });
   }
 

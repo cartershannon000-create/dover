@@ -12,7 +12,7 @@ import * as vscode from 'vscode';
  */
 export function startLiveReload(
   ctx: vscode.ExtensionContext,
-  hooks: { workspace: () => void; chat: () => void; reminders: () => void; app: () => void; log: (m: string) => void },
+  hooks: { workspace: () => void; chat: () => void; reminders: () => void; app: () => void; daemon: () => void; log: (m: string) => void },
 ): void {
   const root = ctx.extensionUri.fsPath;
   if (!fs.existsSync(path.join(root, 'src'))) return;
@@ -30,7 +30,7 @@ export function startLiveReload(
     }
   };
   // Bundles are rewritten together; only react to ones whose bytes changed.
-  const seen = new Map(['workspace.js', 'webview.js', 'reminders.js', 'app.js', 'extension.js'].map((f) => [f, hash(f)]));
+  const seen = new Map(['workspace.js', 'webview.js', 'reminders.js', 'app.js', 'daemon.js', 'extension.js'].map((f) => [f, hash(f)]));
 
   const flush = () => {
     const files = [...pending].filter((f) => {
@@ -44,6 +44,8 @@ export function startLiveReload(
     if (files.includes('webview.js')) hooks.chat();
     if (files.includes('reminders.js')) hooks.reminders();
     if (files.includes('app.js')) hooks.app();
+    // The background process restarts itself once no agent is working; windows reconnect.
+    if (files.includes('daemon.js')) hooks.daemon();
     if (files.includes('extension.js') && !askedReload) {
       askedReload = true;
       void vscode.window
@@ -58,7 +60,7 @@ export function startLiveReload(
 
   try {
     const watcher = fs.watch(dist, (_event, file) => {
-      if (!file || !/^(workspace|webview|reminders|app|extension)\.js$/.test(file)) return;
+      if (!file || !/^(workspace|webview|reminders|app|daemon|extension)\.js$/.test(file)) return;
       pending.add(file);
       clearTimeout(timer);
       timer = setTimeout(flush, 200);

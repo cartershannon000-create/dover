@@ -109,6 +109,7 @@ export class TodoStore extends EventEmitter {
   private save(): void {
     writeJsonAtomic(this.paths.todosFile, { version: 1, todos: this.todos } satisfies TodosFile);
     this.mtime = this.fileMtime();
+    this.emit('saved');
     this.emit('change');
   }
 

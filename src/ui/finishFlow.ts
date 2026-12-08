@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { MergeConflictError } from '../core/finish';
 import { ProjectRegistry } from '../core/registry';
-import { Supervisor } from '../core/supervisor';
+import type { RemoteSupervisor } from '../daemon/client';
 import { RunRecord } from '../core/types';
 import { openDiffReview } from './diffReview';
 
@@ -16,7 +16,7 @@ export const rebasePrompt = (base: string) =>
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export interface FinishDeps {
-  sup: Supervisor;
+  sup: RemoteSupervisor;
   registry: ProjectRegistry;
   /** Show the run's chat (after sending the agent a message on the user's behalf). */
   openChat: (runId: string) => void;
@@ -28,8 +28,8 @@ export function finishCommands({ sup, registry, openChat }: FinishDeps) {
     if (!p) throw new Error(`Project ${r.projectId} is no longer registered.`);
     return p.repoPath;
   };
-  const tell = (r: RunRecord, prompt: string) => {
-    sup.send(r.runId, prompt);
+  const tell = async (r: RunRecord, prompt: string) => {
+    await sup.send(r.runId, prompt);
     openChat(r.runId);
   };
   const progress = <T>(title: string, fn: () => Promise<T>) => vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title }, fn);
@@ -51,7 +51,7 @@ export function finishCommands({ sup, registry, openChat }: FinishDeps) {
     } catch (err) {
       if (!(err instanceof MergeConflictError)) throw err;
       const a = await vscode.window.showErrorMessage(err.message, 'Ask Agent to Rebase');
-      if (a) tell(r, rebasePrompt(s.baseBranch));
+      if (a) await tell(r, rebasePrompt(s.baseBranch));
     }
   };
 
@@ -84,7 +84,7 @@ export function finishCommands({ sup, registry, openChat }: FinishDeps) {
         'Ask Agent to Commit',
         'Reveal Worktree',
       );
-      if (a === 'Ask Agent to Commit') tell(r, COMMIT_PROMPT);
+      if (a === 'Ask Agent to Commit') await tell(r, COMMIT_PROMPT);
       else if (a) await vscode.commands.executeCommand('metaharness.revealWorktree', r.runId);
       return;
     }
@@ -98,7 +98,7 @@ export function finishCommands({ sup, registry, openChat }: FinishDeps) {
           'Mark Done',
         );
         if (a === 'Discard Run') await sup.discard(r.runId);
-        else if (a === 'Mark Done') sup.markDone(r.runId);
+        else if (a === 'Mark Done') await sup.markDone(r.runId);
         return;
       }
       await sup.markReview(r.runId);
@@ -132,8 +132,8 @@ export function finishCommands({ sup, registry, openChat }: FinishDeps) {
       'Ask Agent to Open PR',
       'Mark Done Without PR',
     );
-    if (a === 'Ask Agent to Open PR') tell(r, PR_PROMPT);
-    else if (a === 'Mark Done Without PR') sup.markDone(r.runId);
+    if (a === 'Ask Agent to Open PR') await tell(r, PR_PROMPT);
+    else if (a === 'Mark Done Without PR') await sup.markDone(r.runId);
   };
 
   return {

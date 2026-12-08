@@ -102,6 +102,7 @@ export class ProjectRegistry extends EventEmitter {
 
   private save(): void {
     writeJsonAtomic(this.paths.projectsFile, { version: 1, projects: this.projects } satisfies ProjectsFile);
+    this.emit('saved');
     this.emit('change');
   }
 }

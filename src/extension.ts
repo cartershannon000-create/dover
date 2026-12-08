@@ -1,14 +1,16 @@
+import { spawn } from 'child_process';
 import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 import { createAdapters } from './adapters';
 import { clearResolveCache } from './adapters/process';
 import { ensureDir } from './core/fsutil';
 import { getLongPaths, setLongPaths } from './core/git';
-import { SupervisorLock } from './core/lock';
 import { HarnessPaths, repoPaths } from './core/paths';
 import { CONTEXT_TEMPLATE, ProjectRegistry } from './core/registry';
-import { AuditLog, StateStore } from './core/state';
-import { Supervisor } from './core/supervisor';
+import { AuditLog } from './core/state';
+import { RemoteSupervisor } from './daemon/client';
+import { DaemonSettings, daemonSocketPath, fileHash } from './daemon/protocol';
 import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, Project, RunRecord } from './core/types';
 import { ChatPanels } from './ui/chatPanel';
 import { registerGitContent } from './ui/diffReview';
@@ -28,51 +30,61 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   ensureDir(paths.home);
   ensureDir(paths.cosDir);
   const registry = new ProjectRegistry(paths);
-  const state = new StateStore(paths);
   const audit = new AuditLog(paths);
   const todos = new TodoStore(paths);
-
-  // One window owns the supervisor; others are read-only (spec §4.4).
-  const lock = new SupervisorLock(paths.lockFile, `${vscode.env.sessionId}:${process.pid}`);
-  const owner = lock.tryAcquire();
 
   const adapters = createAdapters((kind) => ({
     path: cfg().get<string>(`agents.${kind}.path`) || undefined,
     useWsl: cfg().get<boolean>(`agents.${kind}.useWsl`) ?? false,
   }));
 
-  const sup = new Supervisor(
-    {
-      paths,
-      registry,
-      state,
-      audit,
-      adapters,
-      settings: () => ({
-        maxRunning: cfg().get<number>('limits.maxRunning') ?? 4,
-        maxPerProject: cfg().get<number>('limits.maxPerProject') ?? 2,
-        maxResumeAttempts: cfg().get<number>('resume.maxAttempts') ?? 3,
-      }),
-      log: (m) => out.info(m),
+  // Agents run in the Meta-Harness background process (D25): every window is an equal client,
+  // and agents keep working when a window reloads or closes.
+  const daemonJs = vscode.Uri.joinPath(ctx.extensionUri, 'dist', 'daemon.js').fsPath;
+  const daemonLog = path.join(paths.home, 'daemon.log');
+  const sup = new RemoteSupervisor({
+    socketPath: daemonSocketPath(paths.home),
+    client: `${vscode.env.sessionId.slice(0, 8)}:${process.pid}`,
+    build: fileHash(daemonJs),
+    settings: (): DaemonSettings => ({
+      maxRunning: cfg().get<number>('limits.maxRunning') ?? 4,
+      maxPerProject: cfg().get<number>('limits.maxPerProject') ?? 2,
+      maxResumeAttempts: cfg().get<number>('resume.maxAttempts') ?? 3,
+      prPollMinutes: cfg().get<number>('pr.pollMinutes') ?? 10,
+      agents: Object.fromEntries(
+        AGENT_KINDS.map((k) => [k, { path: cfg().get<string>(`agents.${k}.path`) || undefined, useWsl: cfg().get<boolean>(`agents.${k}.useWsl`) ?? false }]),
+      ),
+    }),
+    start: () => {
+      const fd = fs.openSync(daemonLog, 'a');
+      const child = spawn(process.execPath, [daemonJs, '--home', paths.home], {
+        detached: true,
+        stdio: ['ignore', fd, fd],
+        windowsHide: true,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      });
+      child.unref();
+      fs.closeSync(fd);
+      out.info(`Started the Meta-Harness background process (pid ${child.pid}); log: ${daemonLog}`);
     },
-    !owner,
-  );
+    log: (m) => out.info(m),
+  });
+  ctx.subscriptions.push({ dispose: () => sup.dispose() });
+  out.info(`Meta-Harness home: ${paths.home}`);
 
-  out.info(`Meta-Harness home: ${paths.home} — ${owner ? 'supervisor owner' : 'read-only (another window owns the supervisor)'}`);
-  if (owner) {
-    sup.recoverOnActivation();
-    // §4.9: open PRs are checked every 10 minutes; merged/closed ones get their worktree removed.
-    sup.startPrPolling(Math.max(1, cfg().get<number>('pr.pollMinutes') ?? 10) * 60_000);
-  } else {
-    // Follow the owner's state and registry from disk.
-    const watch = (file: string, reload: () => void) => {
-      fs.watchFile(file, { interval: 1000 }, reload);
-      ctx.subscriptions.push({ dispose: () => fs.unwatchFile(file) });
-    };
-    watch(paths.stateFile, () => state.reload());
-    watch(paths.projectsFile, () => registry.reload());
-    void vscode.window.showInformationMessage('Meta-Harness is controlled from another VS Code window. This window is read-only.');
-  }
+  // This window's own writes reach the daemon and the other windows; theirs reach us.
+  registry.on('saved', () => void sup.notifyChanged('projects').catch(() => undefined));
+  todos.on('saved', () => void sup.notifyChanged('todos').catch(() => undefined));
+  sup.on('changed', (what: 'projects' | 'todos') => (what === 'projects' ? registry.reload() : todos.reload()));
+  ctx.subscriptions.push(
+    vscode.window.onDidChangeWindowState((w) => sup.setFocused(w.focused)),
+    vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('metaharness') && sup.pushSettings()),
+  );
+  sup.on('connection', (up: boolean) => up && sup.setFocused(vscode.window.state.focused));
+  void sup.connect().catch((e: Error) => {
+    out.error(e.message);
+    void vscode.window.showErrorMessage(`${e.message}. Details: ${daemonLog}`);
+  });
 
   // ----- terminal mode (D18)
   const terminals = new Map<vscode.Terminal, string>();
@@ -98,7 +110,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       const runId = terminals.get(t);
       if (!runId) return;
       terminals.delete(t);
-      sup.exitInteractive(runId);
+      void sup.exitInteractive(runId).catch(() => undefined);
     }),
   );
 
@@ -124,15 +136,6 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     return found;
   };
 
-  // A read-only window may take over once the owner window has gone (its lock released or stale).
-  const ownerGone = () => {
-    try {
-      const cur = JSON.parse(fs.readFileSync(paths.lockFile, 'utf8')) as { heartbeat: number };
-      return Date.now() - cur.heartbeat > 30_000;
-    } catch {
-      return true;
-    }
-  };
 
   // Workspace and Reminders state, shared by the side-bar sections and every Meta-Harness tab.
   const workspaceHub = new StateHub<WorkspaceRequest>(
@@ -140,8 +143,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       projects: registry.list().map((p) => ({ ...p, runs: sup.runs(p.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) })),
       agents: agentInfo,
       paused: sup.paused,
-      readOnly: sup.readOnly,
-      canTakeOver: sup.readOnly && ownerGone(),
+      // "readOnly" now means: not connected to the background process (yet, or right now).
+      readOnly: !sup.connected,
+      canTakeOver: false,
     }),
     (r, from) => handleWorkspace(r, from),
   );
@@ -154,7 +158,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     () => ({
       todos: todos.list().map((t) => ({ ...t, runStatus: t.runId ? sup.get(t.runId)?.status : undefined })),
       projects: registry.list().map((p) => ({ id: p.id, name: p.name })),
-      readOnly: sup.readOnly,
+      readOnly: !sup.connected,
     }),
     (r) => handleReminders(r),
   );
@@ -175,14 +179,12 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     chat: () => panels.reload(),
     reminders: () => reminders.reload(),
     app: () => tabs.reload(),
+    daemon: () => void sup.restartWhenIdle().catch(() => undefined),
     log: (m) => out.info(m),
   });
   sup.on('change', () => workspaceHub.refresh());
   void detectAgents();
-  if (sup.readOnly) {
-    const t = setInterval(() => workspaceHub.refresh(), 5000);
-    ctx.subscriptions.push({ dispose: () => clearInterval(t) });
-  }
+  sup.on('connection', () => (workspaceHub.refresh(), remindersHub.refresh()));
 
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
   status.command = 'metaharness.focus';
@@ -191,18 +193,18 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     const running = runs.filter((r) => ACTIVE_STATUSES.includes(r.status)).length;
     const queued = runs.filter((r) => r.status === 'queued').length;
     const approvals = runs.filter((r) => r.status === 'awaiting_approval').length;
-    status.text = `$(hubot) ${running}${queued ? ` · ${queued} queued` : ''}${approvals ? ` · $(bell-dot) ${approvals}` : ''}${sup.paused ? ' · paused' : ''}`;
-    status.tooltip = `Meta-Harness: ${running} working, ${queued} queued${sup.paused ? ', dispatch paused' : ''}${sup.readOnly ? ' (view-only window)' : ''}`;
+    status.text = !sup.connected ? '$(debug-disconnect) Meta-Harness' : `$(hubot) ${running}${queued ? ` · ${queued} queued` : ''}${approvals ? ` · $(bell-dot) ${approvals}` : ''}${sup.paused ? ' · paused' : ''}`;
+    status.tooltip = `Meta-Harness: ${running} working, ${queued} queued${sup.paused ? ', dispatch paused' : ''}${sup.connected ? '' : ' (connecting to the background process…)'}`;
     status.backgroundColor = sup.paused ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
     workspace.setBadge(running);
   };
   sup.on('change', updateStatus);
+  sup.on('connection', updateStatus);
   updateStatus();
   status.show();
 
   /** Register a repo (shared by the sidebar form and the Add Project command). */
   const addProject = async (folder: string, agent: AgentKind, finishMode: FinishMode): Promise<Project> => {
-    if (sup.readOnly) throw new Error('Add projects from the window that is running your agents.');
     const project = await registry.add({
       folder,
       defaultAgent: agent,
@@ -253,7 +255,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const notify = async (id: string) => {
     const todo = todos.get(id);
     if (!todo) return;
-    const actions = ['Done', 'Snooze 10 min', ...(todo.projectId && !todo.runId && !sup.readOnly ? ['Start task'] : [])];
+    const actions = ['Done', 'Snooze 10 min', ...(todo.projectId && !todo.runId ? ['Start task'] : [])];
     const pick = await vscode.window.showInformationMessage(`Reminder: ${todo.text}`, ...actions);
     try {
       if (pick === 'Done') todos.update(id, { done: true });
@@ -263,23 +265,25 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       void vscode.window.showErrorMessage((err as Error).message);
     }
   };
-  const tickReminders = (startup: boolean) => {
+  // The daemon decides when a reminder is due and sends it to the window used last (D25), so it
+  // pops up once. Several that came due while VS Code was closed are summed up in one message.
+  let missedBatch: string[] = [];
+  let missedTimer: NodeJS.Timeout | undefined;
+  sup.on('reminder', (todoId: string, missed: boolean) => {
     todos.reloadIfChanged();
-    updateReminderBadge();
-    if (sup.readOnly) return;
-    const due = todos.due();
-    if (!due.length) return;
-    todos.markNotified(due.map((t) => t.id));
-    const missed = startup ? due.filter((t) => Date.parse(t.due!) < Date.now() - 2 * 60_000) : [];
-    if (missed.length > 1) {
+    if (!missed) return void notify(todoId);
+    missedBatch.push(todoId);
+    clearTimeout(missedTimer);
+    missedTimer = setTimeout(() => {
+      const batch = missedBatch;
+      missedBatch = [];
+      if (batch.length === 1) return void notify(batch[0]);
       void vscode.window
-        .showInformationMessage(`${missed.length} reminders came due while VS Code was closed.`, 'Show reminders')
-        .then((pick) => pick && vscode.commands.executeCommand(`${RemindersView.id}.focus`));
-    }
-    for (const t of due) if (!(missed.length > 1 && missed.includes(t))) void notify(t.id);
-  };
-  tickReminders(true);
-  const reminderTimer = setInterval(() => tickReminders(false), 30_000);
+        .showInformationMessage(`${batch.length} reminders came due while VS Code was closed.`, 'Show reminders')
+        .then((pick) => pick && tabs.open());
+    }, 400);
+  });
+  const reminderTimer = setInterval(() => (todos.reloadIfChanged(), updateReminderBadge()), 30_000);
   ctx.subscriptions.push({ dispose: () => clearInterval(reminderTimer) });
 
   const handleWorkspace = async (r: WorkspaceRequest, from?: Port): Promise<unknown> => {
@@ -313,7 +317,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       case 'stopAll':
         return vscode.commands.executeCommand('metaharness.stopAll');
       case 'togglePause':
-        sup.setPaused(!sup.paused);
+        await sup.setPaused(!sup.paused);
         return;
       case 'refreshAgents':
         await detectAgents();
@@ -374,7 +378,6 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
   // ----- commands
   reg('metaharness.addProject', async () => {
-    if (sup.readOnly) throw new Error('Add projects from the window that is running your agents.');
     const folder = await vscode.window.showOpenDialog({
       canSelectFolders: true,
       canSelectFiles: false,
@@ -399,7 +402,6 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   reg('metaharness.removeProject', async (arg) => {
     const p = await pickProject(arg);
     if (!p) return;
-    if (sup.readOnly) throw new Error('Remove projects from the window that owns the supervisor.');
     if (sup.activeCount(p.id) > 0) throw new Error('Stop this project’s running agents first.');
     const ok = await vscode.window.showWarningMessage(
       `Remove ${p.name} from Meta-Harness? Its .metaharness/ history and worktrees stay on disk.`,
@@ -431,17 +433,17 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   });
   reg('metaharness.interruptRun', async (arg) => {
     const r = await pickRun(arg);
-    if (r) sup.interrupt(r.runId);
+    if (r) await sup.interrupt(r.runId);
   });
   reg('metaharness.resumeRun', async (arg) => {
     const r = await pickRun(arg);
-    if (r) sup.resume(r.runId);
+    if (r) await sup.resume(r.runId);
   });
   reg('metaharness.cancelRun', async (arg) => {
     const r = await pickRun(arg);
     if (!r) return;
     const ok = await vscode.window.showWarningMessage(`Cancel "${r.title}"? It cannot be resumed afterwards.`, { modal: true }, 'Cancel Run');
-    if (ok) sup.cancel(r.runId);
+    if (ok) await sup.cancel(r.runId);
   });
   const runCmd = (id: string, fn: (r: RunRecord) => unknown) =>
     reg(id, async (arg) => {
@@ -461,7 +463,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       { modal: true, detail: `The branch ${r.branch} and its worktree are kept.` },
       'Mark Done',
     );
-    if (ok) sup.markDone(r.runId);
+    if (ok) await sup.markDone(r.runId);
   });
   reg('metaharness.openTerminal', async (arg) => {
     const r = await pickRun(arg);
@@ -494,12 +496,13 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   });
   reg('metaharness.stopAll', async () => {
     const ok = await vscode.window.showWarningMessage('Stop every running agent and pause dispatch?', { modal: true }, 'Stop All');
-    if (ok) sup.stopAll();
+    if (ok) await sup.stopAll();
   });
   reg('metaharness.togglePause', () => sup.setPaused(!sup.paused));
   reg('metaharness.refresh', async () => {
     registry.reload();
-    state.reload();
+    todos.reload();
+    if (!sup.connected) await sup.connect();
     await detectAgents();
   });
   reg('metaharness.focus', () => tabs.open());
@@ -524,12 +527,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     );
   });
 
-  ctx.subscriptions.push(status, out, {
-    dispose: () => {
-      sup.shutdown();
-      lock.release();
-    },
-  });
+  // Closing the window leaves the agents running in the background process.
+  ctx.subscriptions.push(status, out);
 }
 
 function expandHomePath(p: string): string {

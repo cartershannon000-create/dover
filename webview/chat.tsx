@@ -131,7 +131,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
             <input type="checkbox" checked={showDebug} onChange={(e) => setShowDebug(e.target.checked)} /> debug output
           </label>
         </div>
-        {meta.readOnly && <div className="notice info">View-only: another VS Code window is running your agents.</div>}
+        {meta.readOnly && <div className="notice info">Connecting to the Meta-Harness background process…</div>}
         {banner && (
           <div className="notice error" role="alert" onClick={() => setBanner(undefined)}>
             {banner}
@@ -234,7 +234,7 @@ function Actions({ run, canSend, active }: { run: RunRecord; canSend: boolean; a
 }
 
 function statusHint(s: RunStatus, readOnly: boolean): string {
-  if (readOnly) return 'Read-only window';
+  if (readOnly) return 'Connecting…';
   if (s === 'queued') return 'Queued — waiting for a free agent slot';
   if (s === 'interactive') return 'In terminal mode — close the terminal to return here';
   if (s === 'done' || s === 'cancelled') return `Run is ${s}`;
