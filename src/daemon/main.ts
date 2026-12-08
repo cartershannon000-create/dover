@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { createAdapters } from '../adapters';
-import { ensureDir } from '../core/fsutil';
+import { ensureDir, watchFile } from '../core/fsutil';
 import { SupervisorLock } from '../core/lock';
 import { HarnessPaths } from '../core/paths';
 import { ProjectRegistry } from '../core/registry';
@@ -73,9 +73,22 @@ async function main(): Promise<void> {
   await server.ready;
   sup.recoverOnActivation();
 
+  // projects.json and todos.json can change behind everyone's back (edited by hand, synced, a
+  // window that lost its connection): reload and tell every window. Our own and the windows'
+  // announced writes leave the stamp unchanged, so they don't echo.
+  const unwatch = [
+    watchFile(registry.file, () => {
+      if (registry.reloadIfChanged()) (log('projects.json changed on disk'), server.notifyChanged('projects'));
+    }),
+    watchFile(todos.file, () => {
+      if (todos.reloadIfChanged()) (log('todos.json changed on disk'), server.notifyChanged('todos'), server.onTick());
+    }),
+  ];
+
   const stop = (sig: string) => () => {
     log(`${sig}: stopping agents (they resume when the daemon next starts)`);
     sup.shutdown();
+    unwatch.forEach((u) => u());
     server.close();
     lock.release();
     process.exit(0);

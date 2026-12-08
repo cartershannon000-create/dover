@@ -29,7 +29,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 **As built:** `scripts/preview/{fixtures.ts,mock.ts,run.mjs}`. Each page renders inside an iframe of the exact size, because headless Chrome won't make a window narrower than about 500 px. Arguments filter by name. The first run caught side panes overflowing a 900 px tab (fixed: they now shrink to 220 px before Chat does).
 
-## WP-02 Pick up registry and state changes from other windows · Ready
+## WP-02 Pick up registry and state changes from other windows · Done
 
 **Why:** `projects.json` and `state.json` are only read at activation or on Refresh. A read-only window, or an edit by hand, goes stale.
 
@@ -39,6 +39,8 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - Push the new state to every page.
 
 **Done when:** unit tests show that a write by another `ProjectRegistry` instance is picked up, and that our own writes don't cause a reload loop.
+
+**As built:** the daemon (D25) already relays changes between windows. This adds the rest: `watchFile` in `src/core/fsutil.ts` (debounced folder watch plus a 5 s poll) runs in the daemon for `projects.json` and `todos.json`, and announces real changes to every window. Both stores compare an mtime+size stamp, so announced and own writes don't echo. A file that doesn't parse mid-edit is ignored instead of read as empty. Windows also re-check both files every 30 s in case they lose the daemon. `state.json` is the daemon's alone now, so it isn't watched. Tests: `test/watch.test.ts`.
 
 ## WP-03 Codex adapter: verify item events (M2) · Ready
 

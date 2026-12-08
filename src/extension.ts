@@ -76,7 +76,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   // This window's own writes reach the daemon and the other windows; theirs reach us.
   registry.on('saved', () => void sup.notifyChanged('projects').catch(() => undefined));
   todos.on('saved', () => void sup.notifyChanged('todos').catch(() => undefined));
-  sup.on('changed', (what: 'projects' | 'todos') => (what === 'projects' ? registry.reload() : todos.reload()));
+  sup.on('changed', (what: 'projects' | 'todos') => (what === 'projects' ? registry.reloadIfChanged() : todos.reloadIfChanged()));
   ctx.subscriptions.push(
     vscode.window.onDidChangeWindowState((w) => sup.setFocused(w.focused)),
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -324,7 +324,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         .then((pick) => pick && tabs.open());
     }, 400);
   });
-  const reminderTimer = setInterval(() => (todos.reloadIfChanged(), updateReminderBadge()), 30_000);
+  // Backstop for a lost daemon connection; normally the daemon announces changes.
+  const reminderTimer = setInterval(() => (registry.reloadIfChanged(), todos.reloadIfChanged(), updateReminderBadge()), 30_000);
   ctx.subscriptions.push({ dispose: () => clearInterval(reminderTimer) });
 
   const handleWorkspace = async (r: WorkspaceRequest, from?: Port): Promise<unknown> => {

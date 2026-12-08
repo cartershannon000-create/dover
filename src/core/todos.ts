@@ -1,7 +1,6 @@
 import { randomUUID } from 'crypto';
 import { EventEmitter } from 'events';
-import * as fs from 'fs';
-import { readJson, writeJsonAtomic } from './fsutil';
+import { fileStamp, readJsonEdited, writeJsonAtomic } from './fsutil';
 import { HarnessPaths } from './paths';
 import { nowIso } from './types';
 
@@ -31,22 +30,33 @@ export type TodoPatch = Partial<Pick<Todo, 'text' | 'projectId' | 'due' | 'done'
 /** To-dos and reminders in ~/MetaHarness/todos.json, shared by every window. */
 export class TodoStore extends EventEmitter {
   private todos: Todo[] = [];
-  private mtime = 0;
+  private stamp = '';
 
   constructor(private readonly paths: HarnessPaths) {
     super();
     this.reload();
   }
 
-  /** Re-read when another window has written the file. */
+  /** Re-read when another window has written the file. If it doesn't parse (a hand edit in progress), keep what we have. */
   reload(): void {
-    this.todos = readJson<TodosFile>(this.paths.todosFile, { version: 1, todos: [] }).todos;
-    this.mtime = this.fileMtime();
+    const stamp = fileStamp(this.paths.todosFile);
+    const file = readJsonEdited<TodosFile>(this.paths.todosFile, { version: 1, todos: [] });
+    if (!file || !Array.isArray(file.todos)) return;
+    this.todos = file.todos;
+    this.stamp = stamp;
     this.emit('change');
   }
 
-  reloadIfChanged(): void {
-    if (this.fileMtime() !== this.mtime) this.reload();
+  /** Reload only if someone else (another window, an editor) has written the file. */
+  reloadIfChanged(): boolean {
+    if (fileStamp(this.paths.todosFile) === this.stamp) return false;
+    const before = this.stamp;
+    this.reload();
+    return this.stamp !== before;
+  }
+
+  get file(): string {
+    return this.paths.todosFile;
   }
 
   list(): Todo[] {
@@ -108,17 +118,9 @@ export class TodoStore extends EventEmitter {
 
   private save(): void {
     writeJsonAtomic(this.paths.todosFile, { version: 1, todos: this.todos } satisfies TodosFile);
-    this.mtime = this.fileMtime();
+    this.stamp = fileStamp(this.paths.todosFile);
     this.emit('saved');
     this.emit('change');
-  }
-
-  private fileMtime(): number {
-    try {
-      return fs.statSync(this.paths.todosFile).mtimeMs;
-    } catch {
-      return 0;
-    }
   }
 }
 

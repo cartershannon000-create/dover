@@ -1,7 +1,7 @@
 import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as path from 'path';
-import { ensureDir, readJson, writeJsonAtomic } from './fsutil';
+import { ensureDir, fileStamp, readJsonEdited, writeJsonAtomic } from './fsutil';
 import { ensureExcluded, repoTopLevel } from './git';
 import { HarnessPaths, META_DIR, repoPaths } from './paths';
 import { AgentKind, FinishMode, PermissionProfile, Project, nowIso } from './types';
@@ -40,15 +40,33 @@ export const CONTEXT_TEMPLATE = `# Project Context
 /** Project registry stored in ~/MetaHarness/projects.json (spec §4.10). */
 export class ProjectRegistry extends EventEmitter {
   private projects: Project[] = [];
+  private stamp = '';
 
   constructor(private readonly paths: HarnessPaths) {
     super();
     this.reload();
   }
 
+  /** Re-read projects.json. If it doesn't parse (a hand edit in progress), keep what we have. */
   reload(): void {
-    this.projects = readJson<ProjectsFile>(this.paths.projectsFile, { version: 1, projects: [] }).projects;
+    const stamp = fileStamp(this.paths.projectsFile);
+    const file = readJsonEdited<ProjectsFile>(this.paths.projectsFile, { version: 1, projects: [] });
+    if (!file || !Array.isArray(file.projects)) return;
+    this.projects = file.projects;
+    this.stamp = stamp;
     this.emit('change');
+  }
+
+  /** Reload only if someone else (another window, an editor) has written the file. */
+  reloadIfChanged(): boolean {
+    if (fileStamp(this.paths.projectsFile) === this.stamp) return false;
+    const before = this.stamp;
+    this.reload();
+    return this.stamp !== before;
+  }
+
+  get file(): string {
+    return this.paths.projectsFile;
   }
 
   list(): Project[] {
@@ -102,6 +120,7 @@ export class ProjectRegistry extends EventEmitter {
 
   private save(): void {
     writeJsonAtomic(this.paths.projectsFile, { version: 1, projects: this.projects } satisfies ProjectsFile);
+    this.stamp = fileStamp(this.paths.projectsFile);
     this.emit('saved');
     this.emit('change');
   }
