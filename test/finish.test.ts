@@ -115,7 +115,7 @@ describe('local finish (US-18)', () => {
     const { sha, note } = await sup.merge(run.runId);
     expect(note).toBeUndefined();
     expect(g(repo, 'rev-parse', 'HEAD')).toBe(sha);
-    expect(fs.readFileSync(path.join(repo, 'feature.txt'), 'utf8')).toBe('feature\n');
+    expect(fs.readFileSync(path.join(repo, 'feature.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('feature\n'); // git may check out CRLF on Windows
     expect(fs.existsSync(run.worktree)).toBe(false);
     expect(g(repo, 'branch', '--list', run.branch)).toBe('');
     expect(sup.get(run.runId)).toMatchObject({ status: 'done', outcome: 'merged', worktreeRemoved: true });
