@@ -7,6 +7,8 @@ interface StateFile {
   version: 1;
   paused: boolean;
   runs: RunRecord[];
+  /** GitHub issues already sent to the Chief of Staff, per project (`owner/repo#12`; spec §4.12). */
+  issuesSeen?: Record<string, string[]>;
 }
 
 /** Supervisor state in ~/MetaHarness/state.json, written atomically on every change (spec §4.4). */
@@ -62,6 +64,16 @@ export class StateStore extends EventEmitter {
     Object.assign(run, patch);
     this.upsert(run);
     return run;
+  }
+
+  issuesSeen(projectId: string): string[] {
+    return this.data.issuesSeen?.[projectId] ?? [];
+  }
+
+  markIssuesSeen(projectId: string, refs: string[]): void {
+    const all = (this.data.issuesSeen ??= {});
+    all[projectId] = [...new Set([...(all[projectId] ?? []), ...refs])];
+    this.save();
   }
 
   private save(): void {

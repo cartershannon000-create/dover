@@ -43,6 +43,8 @@ export interface DaemonSettings {
   cos?: { agent: AgentKind; model: string };
   /** Session summaries (spec §4.11). Empty agent = the run's own agent; empty model = a small one. */
   summarizer?: { enabled: boolean; agent: AgentKind | ''; model: string };
+  /** GitHub issues as intake (spec §4.12). The token is VS Code's GitHub sign-in, if any; without one, `gh` is used. */
+  issues?: { pollMinutes: number; githubToken?: string };
 }
 
 /** Supervisor methods a window may call; each maps to the Supervisor method of the same name. */

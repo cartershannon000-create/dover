@@ -47,6 +47,18 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   // and agents keep working when a window reloads or closes.
   const daemonJs = vscode.Uri.joinPath(ctx.extensionUri, 'dist', 'daemon.js').fsPath;
   const daemonLog = path.join(paths.home, 'daemon.log');
+  // VS Code's GitHub sign-in, read silently (never prompts); without it the background process uses `gh`.
+  let githubToken: string | undefined;
+  const readGithubToken = async () => {
+    try {
+      const session = await vscode.authentication.getSession('github', ['repo'], { silent: true });
+      if (session?.accessToken === githubToken) return;
+      githubToken = session?.accessToken;
+      sup.pushSettings();
+    } catch {
+      /* no GitHub auth provider */
+    }
+  };
   const sup = new RemoteSupervisor({
     socketPath: daemonSocketPath(paths.home),
     client: `${vscode.env.sessionId.slice(0, 8)}:${process.pid}`,
@@ -60,6 +72,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         agent: (cfg().get<string>('cos.agent') || 'claude') as AgentKind,
         model: cfg().get<string>('cos.model') ?? '',
       },
+      issues: { pollMinutes: cfg().get<number>('issues.pollMinutes') ?? 15, githubToken },
       summarizer: {
         enabled: cfg().get<boolean>('summarizer.enabled') ?? true,
         agent: (cfg().get<string>('summarizer.agent') ?? '') as AgentKind | '',
@@ -100,6 +113,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     }),
   );
   sup.on('connection', (up: boolean) => up && sup.setFocused(vscode.window.state.focused));
+  void readGithubToken();
+  ctx.subscriptions.push(vscode.authentication.onDidChangeSessions((e) => e.provider.id === 'github' && void readGithubToken()));
   void sup.connect().catch((e: Error) => {
     out.error(e.message);
     void vscode.window.showErrorMessage(`${e.message}. Details: ${daemonLog}`);

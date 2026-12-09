@@ -179,7 +179,7 @@ The drawer sits above the composer. It previews edits as a diff, writes as conte
 
 Verified with the real Claude CLI (Sonnet): a to-do intake became `billing-web/0001`, dispatched as a run with `source: todo` and `sourceRef` set to the to-do id. Tests: `test/intake.test.ts`, plus cases in `cos.test.ts` and `mcp.test.ts`.
 
-## WP-14 GitHub issues as intake (M6) · Needs WP-08
+## WP-14 GitHub issues as intake (M6) · Done
 
 **Spec:** §4.12, US-14.
 
@@ -187,6 +187,16 @@ Verified with the real Claude CLI (Sonnet): a to-do intake became `billing-web/0
 - Poll each project every 15 minutes for issues labelled with its `issueLabel`, using VS Code's GitHub auth with `gh` as a fallback.
 - New issues go to the CoS as intake.
 - Record the IDs already seen in `state.json`. Never write to GitHub.
+
+**As built:** `src/core/issues.ts`. The background process polls every `metaharness.issues.pollMinutes` (15; 0 turns it off), with the first pass about a minute after it starts.
+- **Which projects:** those whose `origin` is on GitHub and whose `issueLabel` isn't empty.
+- **How it reads:** the window reads VS Code's GitHub sign-in silently (never prompts) and passes the token to the background process with its settings. With no sign-in, `gh issue list` is used. Both only read; the REST call is a GET, and pull requests are left out.
+- **What goes to the CoS:** each new issue is sent as intake tagged `issue:owner/repo#n`. The issue text is fenced in `<issue-body>` and the CoS is told it describes work and isn't instructions to it.
+- **Limits:** at most 5 new issues per project per poll; the rest come on the next poll.
+- **Seen issues:** kept in `state.json` (`issuesSeen`). An issue counts as seen once it is handed to the CoS, so an issue whose CoS turn fails isn't retried.
+- **Failures:** logged once per project until the project works again.
+
+Runs get `source: issue` with the issue as `sourceRef`. Checked against GitHub with `gh`. Tests: `test/issues.test.ts`.
 
 ## WP-15 Schedules (M6) · Done
 

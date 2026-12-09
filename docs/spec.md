@@ -368,6 +368,7 @@ The intent packet body becomes the first prompt. Where a CLI has no system-appen
   - Each project is polled every 15 minutes for its `issueLabel` (default `agent-ready`), using VS Code's built-in GitHub auth (`vscode.authentication`), with `gh` as a fallback.
   - New issues go to the CoS as intake messages.
   - Issue IDs already seen are tracked in `state.json`. The harness doesn't write anything to GitHub.
+  - *As built (WP-14):* the poll runs in the background process. The window passes VS Code's GitHub token, read silently, with its settings. Issue text reaches the CoS fenced as `<issue-body>`, marked as a description of work rather than instructions. At most 5 new issues per project per poll.
 - **Schedules:** entries in `schedules.json` look like `{ id, project, cron, intent, agent? }`. They fire while VS Code is open; a missed run fires once on activation.
 
 ### 4.13 Calendar, to-dos, reminders (D10)

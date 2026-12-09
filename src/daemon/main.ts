@@ -8,6 +8,7 @@ import { AuditLog, StateStore } from '../core/state';
 import { Supervisor } from '../core/supervisor';
 import { ChiefOfStaff } from '../core/cos';
 import { ScheduleStore } from '../core/schedules';
+import { IssuePoller, apiFetcher, ghFetcher } from '../core/issues';
 import { Summarizer } from '../core/summarizer';
 import { TodoStore } from '../core/todos';
 import { AgentKind } from '../core/types';
@@ -145,8 +146,8 @@ async function main(): Promise<void> {
     }),
   ];
 
-  // Schedules (spec §4.12): start each due schedule's run, once, then record it. Until the Chief
-  // of Staff exists (WP-08) the run starts directly, through the same caps and queue as any run.
+  // Schedules (spec §4.12): start each due schedule's run, once, then record it. The run starts
+  // directly (not through the Chief of Staff, WP-08), through the same caps and queue as any run.
   function fireSchedules(): void {
     const due = schedules.due();
     for (const s of due) {
@@ -171,6 +172,23 @@ async function main(): Promise<void> {
   fireSchedules();
   const scheduleTimer = setInterval(fireSchedules, 30_000);
 
+  // GitHub issues as intake (spec §4.12): labelled issues go to the Chief of Staff, once each.
+  const issues = new IssuePoller({
+    projects: () => registry.list(),
+    seen: (id) => state.issuesSeen(id),
+    markSeen: (id, refs) => state.markIssuesSeen(id, refs),
+    fetcher: () => (settings.issues?.githubToken ? apiFetcher(settings.issues.githubToken) : ghFetcher),
+    intake: (text) => cos.intake(text),
+    log,
+  });
+  let lastIssuePoll = Date.now() - 14 * 60_000; // first pass about a minute after start
+  const issueTimer = setInterval(() => {
+    const every = settings.issues?.pollMinutes ?? 15;
+    if (every <= 0 || Date.now() - lastIssuePoll < every * 60_000) return;
+    lastIssuePoll = Date.now();
+    void issues.poll().then((n) => n && log(`${n} GitHub issue(s) sent to the Chief of Staff`));
+  }, 60_000);
+
   const stop = (sig: string) => () => {
     log(`${sig}: stopping agents (they resume when the daemon next starts)`);
     sup.shutdown();
@@ -178,6 +196,7 @@ async function main(): Promise<void> {
     mcp.close();
     cos.shutdown();
     clearInterval(scheduleTimer);
+    clearInterval(issueTimer);
     server.close();
     lock.release();
     process.exit(0);

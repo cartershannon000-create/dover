@@ -155,3 +155,12 @@ async function hasIdentity(dir: string): Promise<boolean> {
     return false;
   }
 }
+
+/** The URL of a remote, or undefined when there is none. */
+export async function remoteUrl(repo: string, name = 'origin'): Promise<string | undefined> {
+  try {
+    return (await git(repo, ['remote', 'get-url', name])) || undefined;
+  } catch {
+    return undefined;
+  }
+}
