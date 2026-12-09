@@ -46,6 +46,8 @@ export interface WorkspaceSnapshot {
   canTakeOver: boolean;
   /** The Chief of Staff: whether it's answering, and how many tasks it has started that are still open. */
   cos?: { status: 'idle' | 'running'; dispatched: number };
+  /** Set (to Date.now()) when the Add Project command asks the panes to open their inline form. */
+  addProjectAsk?: number;
 }
 
 export type WorkspaceRequest =

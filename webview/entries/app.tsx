@@ -266,11 +266,11 @@ html, body, #root { height: 100%; }
 body { overflow: hidden; min-height: 0; }
 .app { height: 100%; display: flex; flex-direction: column; }
 .app-bar { flex: none; display: flex; align-items: center; gap: 14px; padding: 10px 14px 8px; }
-.wordmark { font-family: var(--serif); font-size: 17px; font-weight: 500; letter-spacing: -0.01em; color: var(--moss); }
-.toggles { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(47, 107, 79, 0.07); border: 1px solid var(--line); }
+.wordmark { font-family: var(--display); font-size: 16px; font-weight: 400; letter-spacing: -0.02em; color: var(--moss); }
+.toggles { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(var(--ink-rgb), 0.05); border: 1px solid transparent; }
 .toggles button { border: none; background: transparent; padding: 3px 12px; font-size: 12px; color: var(--lichen); }
-.toggles button[aria-pressed="true"] { background: var(--pane-strong); color: var(--moss); box-shadow: 0 1px 2px rgba(29, 42, 35, 0.08), inset 0 1px 0 var(--dew); }
-.toggles button:hover { background: rgba(255, 255, 255, 0.6); }
+.toggles button[aria-pressed="true"] { background: #fff; color: var(--moss); box-shadow: 0 1px 2px rgba(var(--ink-rgb), 0.08); }
+.toggles button:hover { background: rgba(255, 255, 255, 0.7); border-color: transparent; }
 .restore { margin-left: auto; font-size: 12px; }
 
 .panes { flex: 1; min-height: 0; display: flex; gap: 8px; padding: 0 10px 10px; }
@@ -288,7 +288,7 @@ body { overflow: hidden; min-height: 0; }
 
 .pane-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 4px 10px; border-bottom: 1px solid var(--line); }
 .pane.collapsed .pane-head { border-bottom: none; }
-.pane-title { border: none; background: transparent; padding: 2px 6px 2px 2px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lichen); display: inline-flex; align-items: center; gap: 6px; }
+.pane-title { border: none; background: transparent; padding: 2px 6px 2px 2px; font-size: 12px; font-weight: 500; color: var(--lichen); display: inline-flex; align-items: center; gap: 6px; }
 .pane-title:hover { background: transparent; color: var(--moss); }
 .chev { font-size: 10px; width: 10px; }
 .pane-tools { display: flex; gap: 0; opacity: 0.55; transition: opacity 0.15s; }
@@ -300,13 +300,13 @@ body { overflow: hidden; min-height: 0; }
 
 .pane.rail { width: 34px; flex: none; }
 .rail-btn { height: 100%; width: 100%; border: none; border-radius: 0; background: transparent; padding: 12px 0; display: flex; justify-content: center; }
-.rail-btn span { writing-mode: vertical-rl; font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--lichen); }
-.rail-btn:hover { background: rgba(255, 255, 255, 0.5); }
+.rail-btn span { writing-mode: vertical-rl; font-size: 12px; font-weight: 500; color: var(--lichen); }
+.rail-btn:hover { background: rgba(var(--ink-rgb), 0.03); }
 .rail-btn:hover span { color: var(--moss); }
 
 .resize { flex: none; width: 8px; margin: 0 -8px; cursor: col-resize; position: relative; z-index: 2; }
 .resize::after { content: ""; position: absolute; top: 40%; bottom: 40%; left: 3px; width: 2px; border-radius: 2px; background: transparent; transition: background 0.15s; }
-.resize:hover::after { background: rgba(47, 107, 79, 0.35); }
+.resize:hover::after { background: rgba(var(--accent-rgb), 0.35); }
 
 /* Panes are glass cards already; the panes' own pages sit inside without a second field. */
 .pane .ws, .pane .rm { max-width: none; }

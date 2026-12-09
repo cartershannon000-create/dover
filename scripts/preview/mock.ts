@@ -29,3 +29,16 @@ window.acquireVsCodeApi = () => ({
     for (const m of out ?? []) send(m);
   },
 });
+
+// Interaction for states that need a click (an open menu, an open form): click each selector in
+// turn once the page has drawn.
+if (scenario.click?.length) {
+  const steps = [...scenario.click];
+  const next = () => {
+    const sel = steps.shift();
+    if (!sel) return;
+    (document.querySelector(sel) as HTMLElement | null)?.click();
+    setTimeout(next, 150);
+  };
+  setTimeout(next, 300);
+}

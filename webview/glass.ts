@@ -1,33 +1,43 @@
-// Meta-Harness visual language: light sage "liquid glass". Shared by the sidebar and the chat panel.
+// Meta-Harness visual language: calm "paper and glass", after Legora's editorial look. Shared by
+// every pane (side bar, chat, reminders, the Meta-Harness tab).
 //
-// Tokens
-//   mist   #EAF2EC  base field          fern   #2F6B4F  primary action / focus
-//   sage   #CFE3D5  drifting tint        moss   #1D2A23  ink
-//   dew    rgba(255,255,255,.72) edge    lichen #66786D  muted text
-//   status: live #3E9A6B · waiting #A0823A · review #4C7A8C · fault #B4553D
-// Type: system serif for titles (New York on macOS, Cambria/Georgia on Windows), system sans for
-// text, system mono for branches, paths and tool output. No web fonts: the webview CSP stays closed.
+// Tokens (the variable names are older than the palette; the values are what count)
+//   mist    #F4F4F0  paper field            fern   #005032  primary action / focus (forest)
+//   pane    white @ 72% over the paper      moss   #0D1016  ink
+//   line    ink @ 9%  hairline              lichen #6B6B6B  muted text
+//   soft    #EBF5ED  quiet green fill       lime   #D0F289  highlight (your main agent, today)
+//   status: live #1F8A55 · waiting #B5702A · review #4F7090 · fault #B4553D
+// Type: one sans family, regular weight for titles with slightly tight tracking; system mono for
+// branches, paths and tool output. No web fonts: the webview CSP stays closed.
+// Shape: pill buttons, 12 px cards, hairline borders, almost no shadow. Uppercase labels are out:
+// section labels are small sentence-case muted text.
 
 export const GLASS_CSS = `
 :root {
-  --mist: #eaf2ec;
-  --sage: #cfe3d5;
-  --fern: #2f6b4f;
-  --fern-deep: #245640;
-  --moss: #1d2a23;
-  --lichen: #66786d;
-  --dew: rgba(255, 255, 255, 0.72);
-  --pane: rgba(250, 253, 251, 0.58);
-  --pane-strong: rgba(252, 254, 253, 0.8);
-  --line: rgba(47, 107, 79, 0.14);
-  --live: #3e9a6b;
-  --waiting: #a0823a;
-  --review: #4c7a8c;
+  --mist: #f4f4f0;
+  --paper-hi: #fafaf9;
+  --fern: #005032;
+  --fern-deep: #003d26;
+  --moss: #0d1016;
+  --lichen: #6b6b6b;
+  --faint: #8f8d8a;
+  --soft: #ebf5ed;
+  --lime: #d0f289;
+  --accent-rgb: 0, 80, 50;
+  --ink-rgb: 13, 16, 22;
+  --dew: rgba(255, 255, 255, 0.9);
+  --pane: rgba(255, 255, 255, 0.72);
+  --pane-strong: rgba(255, 255, 255, 0.92);
+  --line: rgba(13, 16, 22, 0.09);
+  --line-strong: #d0cdc8;
+  --live: #1f8a55;
+  --waiting: #b5702a;
+  --review: #4f7090;
   --fault: #b4553d;
-  --serif: ui-serif, "New York", "Iowan Old Style", Cambria, Georgia, serif;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --display: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --radius: 14px;
+  --radius: 12px;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -35,82 +45,114 @@ html, body { margin: 0; padding: 0; }
 body {
   font-family: var(--sans);
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   color: var(--moss);
   background: var(--mist);
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
 }
 
-/* The field behind the glass: slow-drifting sage tints. */
-.field { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: linear-gradient(160deg, #f3f8f4 0%, var(--mist) 45%, #e2ede5 100%); }
-.field::before, .field::after {
-  content: ""; position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(60px); opacity: 0.55;
-  animation: drift 38s ease-in-out infinite alternate;
+/* The paper behind the glass: flat warm off-white with one faint wash of light. */
+.field { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: linear-gradient(180deg, var(--paper-hi) 0%, var(--mist) 60%, #efeee9 100%); }
+.field::before {
+  content: ""; position: absolute; width: 80vmax; height: 60vmax; top: -30vmax; left: 50%; transform: translateX(-50%);
+  border-radius: 50%; background: radial-gradient(closest-side, rgba(235, 245, 237, 0.7), transparent); filter: blur(40px);
 }
-.field::before { background: radial-gradient(circle, #bcdcc6 0%, transparent 65%); top: -30vmax; left: -20vmax; }
-.field::after { background: radial-gradient(circle, #d6ead0 0%, transparent 60%); bottom: -35vmax; right: -25vmax; animation-delay: -19s; }
-@keyframes drift { to { transform: translate(8vmax, 6vmax) scale(1.08); } }
 
-/* A glass pane: translucent fill, blur, and a bright top edge like light catching glass. */
+/* A glass pane: frosted white, a hairline edge, and only a breath of shadow. */
 .glass {
   position: relative;
   background: var(--pane);
-  backdrop-filter: blur(18px) saturate(1.4);
-  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(20px) saturate(1.2);
+  -webkit-backdrop-filter: blur(20px) saturate(1.2);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  box-shadow: inset 0 1px 0 var(--dew), 0 1px 2px rgba(29, 42, 35, 0.04), 0 8px 24px -12px rgba(29, 42, 35, 0.14);
+  box-shadow: inset 0 1px 0 var(--dew), 0 1px 2px rgba(var(--ink-rgb), 0.03), 0 12px 32px -20px rgba(var(--ink-rgb), 0.12);
 }
 
-h1, h2, h3 { font-family: var(--serif); font-weight: 500; letter-spacing: -0.01em; margin: 0; color: var(--moss); }
+h1, h2, h3 { font-family: var(--display); font-weight: 400; letter-spacing: -0.015em; margin: 0; color: var(--moss); }
 .mono { font-family: var(--mono); font-size: 0.92em; }
 .muted { color: var(--lichen); }
 
 button {
-  font: inherit; font-weight: 500; cursor: pointer; border-radius: 999px; padding: 5px 13px;
-  border: 1px solid var(--line); background: var(--pane-strong); color: var(--moss);
-  transition: background 0.15s, border-color 0.15s, transform 0.05s;
+  font: inherit; font-weight: 450; cursor: pointer; border-radius: 999px; padding: 5px 14px;
+  border: 1px solid var(--line-strong); background: #fff; color: var(--moss);
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
-button:hover { background: #fff; border-color: rgba(47, 107, 79, 0.3); }
-button:active { transform: translateY(1px); }
-button.primary { background: var(--fern); border-color: var(--fern); color: #f4faf6; }
-button.primary:hover { background: var(--fern-deep); }
-button.quiet { background: transparent; border-color: transparent; color: var(--lichen); padding: 4px 8px; }
-button.quiet:hover { color: var(--moss); background: rgba(47, 107, 79, 0.07); }
+button:hover { background: var(--paper-hi); border-color: rgba(var(--ink-rgb), 0.28); }
+button.primary { background: var(--fern); border-color: var(--fern); color: #fff; }
+button.primary:hover { background: var(--fern-deep); border-color: var(--fern-deep); }
+button.quiet { background: transparent; border-color: transparent; color: var(--lichen); padding: 4px 9px; }
+button.quiet:hover { color: var(--moss); background: rgba(var(--ink-rgb), 0.05); }
 button.danger:hover { color: var(--fault); border-color: rgba(180, 85, 61, 0.35); }
-button:disabled { opacity: 0.45; cursor: default; transform: none; }
-button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--fern); outline-offset: 2px; }
+button:disabled { opacity: 0.45; cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, [tabindex]:focus-visible { outline: 2px solid rgba(var(--accent-rgb), 0.55); outline-offset: 2px; }
 
 input, textarea, select {
-  font: inherit; color: var(--moss); width: 100%; padding: 7px 10px; border-radius: 10px;
-  border: 1px solid var(--line); background: rgba(255, 255, 255, 0.7);
+  font: inherit; color: var(--moss); width: 100%; padding: 7px 11px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background: #fff;
 }
-textarea { resize: vertical; min-height: 64px; line-height: 1.45; }
-input::placeholder, textarea::placeholder { color: #93a399; }
-label.field-label { display: block; font-size: 11px; font-weight: 600; color: var(--lichen); margin: 10px 0 4px; letter-spacing: 0.02em; }
+input:focus, textarea:focus, select:focus { border-color: rgba(var(--accent-rgb), 0.5); }
+textarea { resize: vertical; min-height: 64px; line-height: 1.5; }
+input::placeholder, textarea::placeholder { color: var(--faint); }
+label.field-label { display: block; font-size: 12px; font-weight: 500; color: var(--lichen); margin: 12px 0 5px; }
 
-/* Segmented choice (agent, finish mode). */
-.seg { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 12px; background: rgba(47, 107, 79, 0.06); }
-.seg button { flex: 1; border-radius: 9px; border-color: transparent; background: transparent; padding: 5px 8px; color: var(--lichen); }
-.seg button[aria-pressed="true"] { background: #fff; color: var(--moss); border-color: var(--line); box-shadow: 0 1px 2px rgba(29, 42, 35, 0.08); }
-.seg button small { display: block; font-size: 10px; font-weight: 400; color: var(--lichen); }
+/* Segmented choice (kept for small two-way toggles). */
+.seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(var(--ink-rgb), 0.05); }
+.seg button { border-radius: 999px; border-color: transparent; background: transparent; padding: 3px 12px; color: var(--lichen); }
+.seg button[aria-pressed="true"] { background: #fff; color: var(--moss); border-color: var(--line); box-shadow: 0 1px 2px rgba(var(--ink-rgb), 0.06); }
+
+/* Settings rows: label on the left, a compact control on the right, hairlines between. */
+.rows { border-top: 1px solid var(--line); margin-top: 12px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 38px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.row > .row-label { color: var(--lichen); font-size: 12.5px; white-space: nowrap; }
+.row > .row-control { min-width: 0; display: flex; justify-content: flex-end; }
+
+/* Dropdown: a text-like trigger with a chevron, and a small frosted menu under it. */
+.dd { position: relative; display: inline-flex; min-width: 0; max-width: 100%; }
+.dd-trigger { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; border-color: transparent; background: transparent; padding: 3px 8px; border-radius: 8px; color: var(--moss); font-weight: 450; }
+.dd-trigger:hover, .dd-trigger[aria-expanded="true"] { background: rgba(var(--ink-rgb), 0.05); border-color: transparent; }
+.dd-trigger .dd-value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-trigger .dd-sub { color: var(--lichen); }
+.dd-chev { flex: none; width: 8px; height: 8px; border-right: 1.5px solid var(--faint); border-bottom: 1.5px solid var(--faint); transform: translateY(-2px) rotate(45deg); }
+.dd-menu {
+  position: absolute; z-index: 20; top: calc(100% + 4px); right: 0; min-width: 220px; max-width: min(300px, 92vw); max-height: 360px; overflow-y: auto;
+  padding: 4px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+  box-shadow: 0 2px 4px rgba(var(--ink-rgb), 0.04), 0 16px 40px -12px rgba(var(--ink-rgb), 0.22);
+}
+.dd.left .dd-menu { right: auto; left: 0; }
+/* Glass panes are stacking contexts: lift the one holding an open menu above its neighbours. */
+.glass:has(.dd-menu) { z-index: 30; }
+.dd-group + .dd-group { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.dd-heading { display: flex; justify-content: space-between; gap: 8px; padding: 6px 10px 2px; font-size: 11.5px; color: var(--lichen); }
+.dd-heading .dd-note { color: var(--faint); }
+.dd .dd-item { width: 100%; display: flex; align-items: flex-start; gap: 8px; text-align: left; border: none; border-radius: 8px; background: transparent; padding: 6px 10px; font-weight: 400; white-space: normal; }
+.dd-item:hover:not(:disabled), .dd-item:focus-visible { background: rgba(var(--ink-rgb), 0.05); outline: none; }
+.dd-item .dd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dd-item .dd-hint { font-size: 11.5px; color: var(--lichen); }
+.dd-check { flex: none; width: 14px; color: var(--fern); font-size: 12px; line-height: 1.5; }
+.dd-extra { padding: 6px 6px 2px; border-top: 1px solid var(--line); margin-top: 4px; }
+.dd-extra input { padding: 5px 9px; font-size: 12px; border-radius: 8px; }
+
+/* Pills and tags. */
+.tag { display: inline-block; font-size: 11px; font-weight: 500; color: var(--fern-deep); background: var(--lime); border-radius: 999px; padding: 0 8px; margin-left: 6px; line-height: 18px; }
 
 /* Status: a dot plus a word, never color alone. */
-.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: #b9c6bd; }
-.dot.live { background: var(--live); box-shadow: 0 0 0 0 rgba(62, 154, 107, 0.5); animation: breathe 2s ease-out infinite; }
+.dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #c9c7c1; }
+.dot.live { background: var(--live); box-shadow: 0 0 0 0 rgba(31, 138, 85, 0.45); animation: breathe 2s ease-out infinite; }
 .dot.waiting { background: var(--waiting); }
 .dot.review { background: var(--review); }
 .dot.fault { background: var(--fault); }
 .dot.done { background: transparent; border: 1.5px solid var(--fern); }
-@keyframes breathe { 70% { box-shadow: 0 0 0 6px rgba(62, 154, 107, 0); } 100% { box-shadow: 0 0 0 0 rgba(62, 154, 107, 0); } }
+@keyframes breathe { 70% { box-shadow: 0 0 0 6px rgba(31, 138, 85, 0); } 100% { box-shadow: 0 0 0 0 rgba(31, 138, 85, 0); } }
 
-.notice { padding: 9px 12px; border-radius: 12px; font-size: 12px; }
+.notice { padding: 9px 12px; border-radius: 10px; font-size: 12px; }
 .notice.error { background: rgba(180, 85, 61, 0.09); color: #8a3b27; border: 1px solid rgba(180, 85, 61, 0.22); white-space: pre-wrap; }
-.notice.info { background: rgba(47, 107, 79, 0.07); color: var(--moss); border: 1px solid var(--line); }
+.notice.info { background: var(--soft); color: var(--fern-deep); border: 1px solid rgba(var(--accent-rgb), 0.12); }
 
 @media (prefers-reduced-motion: reduce) {
-  .field::before, .field::after, .dot.live { animation: none; }
+  .dot.live { animation: none; }
   * { transition: none !important; }
 }
 `;

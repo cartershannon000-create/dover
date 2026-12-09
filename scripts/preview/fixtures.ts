@@ -24,6 +24,8 @@ export interface Scenario {
   workspace?: ToWorkspace[];
   chat?: ToWebview[];
   reminders?: ToReminders[];
+  /** CSS selectors clicked in order after the page draws (to show a menu or form open). */
+  click?: string[];
 }
 
 const now = Date.now();
@@ -251,5 +253,9 @@ export const SCENARIOS: Scenario[] = [
   { name: 'empty-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE) },
   { name: 'empty-chat', page: 'chat', surface: 'docked', width: 340, height: 600, chat: [{ ...choices, runs: [] }, { type: 'empty' }] },
   { name: 'empty-reminders', page: 'reminders', surface: 'view', width: 340, height: 600, reminders: rem({ ...REMINDERS, todos: [], schedules: [] }) },
+  { name: 'workspace-new-task', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE), click: ['.new-task-btn'] },
+  { name: 'workspace-model-menu', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE), click: ['.new-task-btn', '.task-foot .dd-trigger'] },
+  { name: 'workspace-add-project', page: 'workspace', surface: 'view', width: 340, height: 1250, workspace: ws(WORKSPACE), click: ['.add-project'] },
+  { name: 'workspace-finish-menu', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE), click: ['.form-card .row:nth-child(2) .dd-trigger'] },
   { name: 'connecting-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws({ ...WORKSPACE, agents: null, readOnly: true }) },
 ];

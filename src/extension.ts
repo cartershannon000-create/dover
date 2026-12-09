@@ -175,6 +175,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
   // Workspace and Reminders state, shared by the side-bar sections and every Meta-Harness tab.
   let cosStatus: 'idle' | 'running' = 'idle';
+  /** When the Add Project command last asked the panes to open their inline form. */
+  let addProjectAsk: number | undefined;
   const workspaceHub = new StateHub<WorkspaceRequest>(
     () => ({
       projects: registry.list().map((p) => ({ ...p, runs: sup.runs(p.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) })),
@@ -190,6 +192,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       readOnly: !sup.connected,
       canTakeOver: false,
       cos: { status: cosStatus, dispatched: sup.runs().filter((r) => r.source === 'chat' && r.status !== 'done' && r.status !== 'cancelled').length },
+      addProjectAsk,
     }),
     (r, from) => handleWorkspace(r, from),
   );
@@ -529,26 +532,11 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const reg = (id: string, fn: (...args: unknown[]) => unknown) => ctx.subscriptions.push(vscode.commands.registerCommand(id, guard(fn)));
 
   // ----- commands
+  // Opens the inline Add Project form in the side bar's Workspace (no chain of pop-ups).
   reg('metaharness.addProject', async () => {
-    const folder = await vscode.window.showOpenDialog({
-      canSelectFolders: true,
-      canSelectFiles: false,
-      openLabel: 'Add Project',
-      defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
-    });
-    if (!folder?.[0]) return;
-    const agent = await pickAgent('claude');
-    if (!agent) return;
-    const finish = await vscode.window.showQuickPick(
-      [
-        { label: 'Review & merge here', description: 'You check the diff, then merge', mode: 'local' as FinishMode },
-        { label: 'Open a pull request', description: 'Cleaned up after it merges', mode: 'pr' as FinishMode },
-      ],
-      { placeHolder: 'When a task is finished' },
-    );
-    if (!finish) return;
-    const project = await addProject(folder[0].fsPath, agent, finish.mode);
-    if (project) void vscode.window.showInformationMessage(`Added ${project.name}.`);
+    await vscode.commands.executeCommand(`${WorkspaceView.id}.focus`);
+    addProjectAsk = Date.now();
+    workspaceHub.refresh();
   });
 
   reg('metaharness.removeProject', async (arg) => {

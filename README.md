@@ -32,7 +32,7 @@ Open this folder in VS Code and press **F5** ("Run Meta-Harness") to start an Ex
     npm run build && npm run preview          # every page
     npm run preview -- tab-900 sidebar         # only names containing these
 
-This renders each pane with mock data to `preview-out/*.png` (Meta-Harness tab at 1400, 900 and 520 px; side-bar sections at 340 px; empty and connecting states) using headless Chrome or Edge. Set `CHROME_PATH` to use another browser. The mock data is in `scripts/preview/fixtures.ts` and is typed against the real messages, so a protocol change breaks `npm run typecheck` until the fixtures follow.
+This renders each pane with mock data to `preview-out/*.png` (Meta-Harness tab at 1400, 900 and 520 px; side-bar sections at 340 px; empty and connecting states) using headless Chrome or Edge. Set `CHROME_PATH` to use another browser. A scenario can list `click` selectors to show a menu or form open. The mock data is in `scripts/preview/fixtures.ts` and is typed against the real messages, so a protocol change breaks `npm run typecheck` until the fixtures follow.
 
 ## Try it in a sandbox
 
@@ -73,7 +73,7 @@ CI (`.github/workflows/ci.yml`) runs typecheck, tests and the build on macOS and
 
 1. **Meta-Harness** icon in the Activity Bar → **Add Project**. Pick a folder, an agent (your main one is preselected), and a finish mode (local review or PR). If the folder isn't a git repo yet, Meta-Harness offers to make it one.
    - Click a project's name to see its overview in Chat: branch, uncommitted changes, open tasks, notes (`CONTEXT.md`) and recent results, with a box to start a task.
-   - In **Agents**, choose your main agent (**Make main**) and each agent's default model. New tasks start with them; **Change** picks another for one task.
+   - In **Agents**, choose your main agent (**Make main**) and its default model (the dropdown next to it). New tasks start with them; the agent · model dropdown under a new task picks another for that task.
 2. **▶** on a project → choose an agent, give a title and a task. The harness then:
    - creates `<repo>.wt/<id>-<slug>` on branch `mh/<id>-<slug>`
    - writes the intent packet

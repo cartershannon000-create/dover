@@ -684,13 +684,13 @@ function formatDue(iso: string, done: boolean): string {
 
 const CSS = `
 .rm { padding: 10px 12px 24px; display: flex; flex-direction: column; gap: 10px; max-width: 560px; }
-.quick { padding: 8px; border-radius: 14px; }
+.quick { padding: 8px; border-radius: var(--radius); }
 .quick > input { border: none; background: transparent; padding: 6px 8px; }
 .quick > input:focus-visible { outline: none; }
 .quick.open { background: var(--pane-strong); }
 .quick input[type="datetime-local"] { margin-top: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 2px 0; }
-.chip { padding: 3px 10px; font-size: 11.5px; border-radius: 999px; background: rgba(255, 255, 255, 0.5); }
+.chip { padding: 3px 10px; font-size: 11.5px; border-radius: 999px; background: #fff; }
 .chip.on { background: var(--fern); border-color: var(--fern); color: #fff; }
 .quick-foot { display: flex; gap: 6px; margin-top: 8px; }
 .quick-foot select { flex: 1; min-width: 0; }
@@ -700,20 +700,20 @@ const CSS = `
 .week { display: flex; flex-direction: column; gap: 4px; }
 .week-head { display: flex; align-items: center; justify-content: space-between; }
 .week-head button { padding: 2px 8px; font-size: 12px; }
-.week-range { font-size: 10.5px !important; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lichen); }
+.week-range { font-size: 12px !important; font-weight: 500; color: var(--lichen); }
 .days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
-.day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 6px; border-radius: 10px; border: 1px solid transparent; background: rgba(255, 255, 255, 0.35); font-weight: 400; min-width: 0; }
-.day:hover { background: rgba(255, 255, 255, 0.75); }
+.day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 6px; border-radius: 10px; border: 1px solid transparent; background: transparent; font-weight: 400; min-width: 0; }
+.day:hover { background: rgba(var(--ink-rgb), 0.04); }
 .day.past { opacity: 0.55; }
-.day.today { border-color: rgba(47, 107, 79, 0.45); background: rgba(255, 255, 255, 0.7); }
+.day.today { border-color: var(--line-strong); background: #fff; }
 .day.on { background: var(--fern); border-color: var(--fern); color: #fff; opacity: 1; }
-.dow { font-size: 10px; letter-spacing: 0.06em; color: var(--lichen); }
+.dow { font-size: 10.5px; color: var(--lichen); }
 .day.on .dow { color: rgba(255, 255, 255, 0.8); }
-.dnum { font-size: 14px; font-weight: 600; line-height: 1.2; }
+.dnum { font-size: 14px; font-weight: 450; line-height: 1.2; }
 .marks { height: 5px; display: flex; gap: 2px; }
 .mark { width: 4px; height: 4px; border-radius: 50%; background: var(--fern); }
 .day.on .mark { background: #fff; }
-.focusbar { width: 70%; height: 3px; border-radius: 2px; background: rgba(47, 107, 79, 0.1); overflow: hidden; }
+.focusbar { width: 70%; height: 3px; border-radius: 2px; background: rgba(var(--accent-rgb), 0.1); overflow: hidden; }
 .focusbar i { display: block; height: 100%; background: var(--live); border-radius: 2px; }
 .day.on .focusbar { background: rgba(255, 255, 255, 0.25); }
 .day.on .focusbar i { background: #fff; }
@@ -723,14 +723,14 @@ const CSS = `
 .kind { display: flex; gap: 4px; margin: 4px 2px 0; }
 .g-sched { margin-top: 6px; }
 .sched.off .todo-title { color: var(--lichen); }
-.switch { flex: none; width: 28px; height: 16px; padding: 0; margin-top: 2px; border-radius: 999px; border: none; background: rgba(47, 107, 79, 0.2); position: relative; }
+.switch { flex: none; width: 28px; height: 16px; padding: 0; margin-top: 2px; border-radius: 999px; border: none; background: rgba(var(--accent-rgb), 0.2); position: relative; }
 .switch i { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: left 0.15s; }
 .switch.on { background: var(--fern); }
 .switch.on i { left: 14px; }
-.switch:hover { background: rgba(47, 107, 79, 0.35); }
+.switch:hover { background: rgba(var(--accent-rgb), 0.35); }
 .switch.on:hover { background: var(--fern-deep); }
-.sched-form { padding: 10px 12px; border-radius: 14px; display: flex; flex-direction: column; gap: 4px; background: var(--pane-strong); margin-bottom: 6px; }
-.sched-form .field-label { font-size: 11px; font-weight: 600; color: var(--lichen); margin-top: 4px; }
+.sched-form { padding: 10px 12px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 4px; background: var(--pane-strong); margin-bottom: 6px; }
+.sched-form .field-label { font-size: 11.5px; font-weight: 500; color: var(--lichen); margin-top: 4px; }
 .sched-form .span { margin: 0; }
 .sched-form .span select { flex: 1 1 0; min-width: 0; }
 .sched-form .span input { flex: 1 1 0; min-width: 0; }
@@ -739,31 +739,31 @@ const CSS = `
 .span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 2px 0; }
 .span input[type="date"] { flex: 1 1 100%; min-width: 0; }
 .span input[type="time"] { flex: 1 1 0; min-width: 0; }
-.todo.focus { background: rgba(47, 107, 79, 0.06); }
-.todo.focus.live { background: rgba(47, 107, 79, 0.12); }
+.todo.focus { background: var(--soft); }
+.todo.focus.live { background: #dfeee3; }
 .focus-mark { flex: none; width: 4px; align-self: stretch; min-height: 30px; border-radius: 2px; background: var(--live); margin: 0 6px 0 6px; }
-.group h3 { font-family: var(--sans); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lichen); margin: 4px 6px 4px; }
+.group h3 { font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--lichen); margin: 4px 6px 4px; }
 .g-due h3 { color: var(--waiting); }
 .group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 
 .todo { display: flex; align-items: flex-start; gap: 9px; padding: 6px 6px; border-radius: 10px; }
-.todo:hover { background: rgba(255, 255, 255, 0.55); }
-.todo.overdue { background: rgba(160, 130, 58, 0.09); }
-.check { flex: none; width: 17px; height: 17px; padding: 0; margin-top: 1px; border-radius: 50%; border: 1.5px solid rgba(47, 107, 79, 0.45); background: transparent; font-size: 10px; line-height: 1; color: #fff; display: grid; place-items: center; }
-.check:hover { border-color: var(--fern); background: rgba(47, 107, 79, 0.1); }
+.todo:hover { background: rgba(var(--ink-rgb), 0.035); }
+.todo.overdue { background: rgba(181, 112, 42, 0.07); }
+.check { flex: none; width: 17px; height: 17px; padding: 0; margin-top: 1px; border-radius: 50%; border: 1.5px solid rgba(var(--accent-rgb), 0.45); background: transparent; font-size: 10px; line-height: 1; color: #fff; display: grid; place-items: center; }
+.check:hover { border-color: var(--fern); background: rgba(var(--accent-rgb), 0.1); }
 .is-done .check { background: var(--fern); border-color: var(--fern); }
 .todo-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .todo-title { line-height: 1.35; word-wrap: break-word; }
-.is-done .todo-title { color: var(--lichen); text-decoration: line-through; text-decoration-color: rgba(102, 120, 109, 0.5); }
+.is-done .todo-title { color: var(--lichen); text-decoration: line-through; text-decoration-color: rgba(107, 107, 107, 0.5); }
 .todo-meta { font-size: 11.5px; color: var(--lichen); display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
-.late { color: var(--waiting); font-weight: 600; }
+.late { color: var(--waiting); font-weight: 500; }
 .run-link { padding: 0 6px; font-size: 11.5px; border: none; background: transparent; color: var(--moss); display: inline-flex; align-items: center; gap: 5px; }
 .run-link:hover { text-decoration: underline; background: transparent; }
 .todo-actions { display: flex; gap: 0; flex: none; opacity: 0; transition: opacity 0.15s; }
 .todo:hover .todo-actions, .todo:focus-within .todo-actions, .todo.overdue .todo-actions { opacity: 1; }
 .todo-actions button { padding: 2px 7px; font-size: 12px; }
 .start { color: var(--fern); }
-.close-day { color: var(--fern); font-weight: 600; }
+.close-day { color: var(--fern); font-weight: 500; }
 .close-note { font-size: 11.5px; margin: 0 6px 6px; line-height: 1.45; }
 .todo-actions .more { position: relative; }
 .todo-actions .menu { position: absolute; right: 0; top: 24px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }

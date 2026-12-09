@@ -4,6 +4,7 @@ import type { RunCommand } from '../src/ui/chatPanel';
 import type { AgentInfo, ToWorkspace, WorkspaceRequest, WorkspaceSnapshot } from '../src/ui/workspaceView';
 import { channel, requester, scope } from './bridge';
 import { OUTCOME_WORD, STATUS_LOOK } from './glass';
+import { AgentModelMenu, Dropdown, modelLabel } from './menu';
 
 const ch = channel<ToWorkspace, unknown>('workspace');
 const req = requester<WorkspaceRequest>(ch);
@@ -28,6 +29,15 @@ export function WorkspaceApp() {
     ch.post({ type: 'ready' });
     return off;
   }, []);
+
+  // The Add Project command: open the form when it asks (or asked just before this page loaded).
+  const seenAsk = useRef(Date.now() - 10_000);
+  useEffect(() => {
+    if (s?.addProjectAsk && s.addProjectAsk > seenAsk.current) {
+      seenAsk.current = s.addProjectAsk;
+      setAdding(true);
+    }
+  }, [s?.addProjectAsk]);
 
   if (!s) return null;
   const runs = s.projects.flatMap((p) => p.runs);
@@ -279,108 +289,32 @@ function RunRow({ r, agents, readOnly, onError }: { r: RunRecord; agents: AgentI
 
 // ---------------------------------------------------------------- forms
 
-function AgentChoice({ agents, value, onChange }: { agents: AgentInfo[] | null; value: AgentKind; onChange: (k: AgentKind) => void }) {
-  if (!agents) return <div className="muted small">Looking for agent CLIs…</div>;
-  return (
-    <div className="seg grid2" role="group" aria-label="Agent">
-      {agents.map((a) => {
-        const usable = a.installed && a.verified;
-        return (
-          <button key={a.kind} type="button" aria-pressed={value === a.kind} disabled={!usable} onClick={() => onChange(a.kind)} title={a.note ?? ''}>
-            {a.label}
-            <small>{!a.installed ? 'not installed' : !a.verified ? 'coming soon' : a.loggedIn === false ? 'sign in needed' : 'ready'}</small>
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
 const mainAgent = (agents: AgentInfo[] | null): AgentKind => agents?.find((a) => a.isDefault)?.kind ?? 'claude';
-
-function modelLabel(a: AgentInfo | undefined, model: string): string {
-  if (!model) return a?.defaultModel ? (a.models?.find((m) => m.id === a.defaultModel)?.label ?? a.defaultModel) : 'default model';
-  return a?.models?.find((m) => m.id === model)?.label ?? model;
-}
-
-/**
- * Agent + model for a task: shows the choice in one line ("Claude Code · Opus") with Change,
- * which opens the full picker. '' model = that agent's default model.
- */
-function AgentModelPicker({
-  agents,
-  agent,
-  model,
-  onAgent,
-  onModel,
-}: {
-  agents: AgentInfo[] | null;
-  agent: AgentKind;
-  model: string;
-  onAgent: (k: AgentKind) => void;
-  onModel: (m: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [other, setOther] = useState(false);
-  const info = agents?.find((a) => a.kind === agent);
-  const known = info?.models ?? [];
-  const usingOther = other || (!!model && !known.some((m) => m.id === model));
-  if (!open) {
-    return (
-      <div className="choice-line">
-        <span>
-          <strong>{info?.label ?? agent}</strong>
-          <span className="muted"> · {modelLabel(info, model)}</span>
-          {info?.isDefault && !model && <span className="tag">your default</span>}
-        </span>
-        <button type="button" className="quiet" onClick={() => setOpen(true)}>
-          Change
-        </button>
-      </div>
-    );
-  }
-  return (
-    <div className="picker-open">
-      <AgentChoice
-        agents={agents}
-        value={agent}
-        onChange={(k) => {
-          onAgent(k);
-          onModel('');
-          setOther(false);
-        }}
-      />
-      <label className="field-label" htmlFor="model">
-        Model
-      </label>
-      <div className="input-row">
-        <select
-          id="model"
-          value={usingOther ? '__other' : model}
-          onChange={(e) => {
-            const v = e.target.value;
-            setOther(v === '__other');
-            onModel(v === '__other' ? '' : v);
-          }}
-        >
-          <option value="">Default{info?.defaultModel ? ` (${modelLabel(info, '')})` : ''}</option>
-          {known.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-          <option value="__other">Other…</option>
-        </select>
-        {usingOther && <input className="mono" placeholder="model name" value={model} onChange={(e) => onModel(e.target.value.trim())} />}
-      </div>
-    </div>
-  );
-}
 
 function firstUsable(agents: AgentInfo[] | null, preferred: AgentKind): AgentKind {
   const ok = (k: AgentKind) => agents?.some((a) => a.kind === k && a.installed && a.verified);
   if (!agents || ok(preferred)) return preferred;
   return agents.find((a) => a.installed && a.verified)?.kind ?? preferred;
+}
+
+const FINISH: Record<FinishMode, [string, string]> = {
+  local: ['Review & merge', 'You check the diff, then merge into your checkout'],
+  pr: ['Open a PR', 'The agent pushes and opens a pull request; cleaned up after it merges'],
+};
+
+function FinishMenu({ value, onChange }: { value: FinishMode; onChange: (m: FinishMode) => void }) {
+  return (
+    <Dropdown
+      label="When a task is done"
+      value={FINISH[value][0]}
+      groups={[
+        {
+          key: 'finish',
+          items: (Object.keys(FINISH) as FinishMode[]).map((m) => ({ key: m, label: FINISH[m][0], hint: FINISH[m][1], selected: value === m, onSelect: () => onChange(m) })),
+        },
+      ]}
+    />
+  );
 }
 
 function AddProject({ agents, first, onDone }: { agents: AgentInfo[] | null; first: boolean; onDone: () => void }) {
@@ -390,7 +324,14 @@ function AddProject({ agents, first, onDone }: { agents: AgentInfo[] | null; fir
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const touched = useRef(false);
+  const folderRef = useRef<HTMLInputElement>(null);
   useEffect(() => setAgent((a) => firstUsable(agents, touched.current ? a : mainAgent(agents))), [agents]);
+  // Opened on purpose (not the first-run card): bring it into view, ready to type.
+  useEffect(() => {
+    if (first) return;
+    folderRef.current?.scrollIntoView({ block: 'nearest' });
+    folderRef.current?.focus();
+  }, [first]);
 
   const browse = async () => {
     const picked = await req<string | undefined>({ action: 'browse' }).catch(() => undefined);
@@ -415,35 +356,43 @@ function AddProject({ agents, first, onDone }: { agents: AgentInfo[] | null; fir
   return (
     <section className="glass form-card" aria-label="Add a project">
       <h2>{first ? 'Add your first project' : 'Add a project'}</h2>
-      {first && <p className="muted small lede">A project is a folder kept in git (if it isn't yet, you can turn it into one). Each task you give an agent gets its own branch and working folder, so your checkout stays untouched.</p>}
-      <label className="field-label" htmlFor="folder">
-        Project folder
-      </label>
-      <div className="input-row">
-        <input id="folder" className="mono" placeholder="/path/to/repo" value={folder} onChange={(e) => setFolder(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} />
-        <button type="button" onClick={browse}>
-          Browse…
+      <p className="muted lede">{first ? 'Any folder kept in git. Each task runs on its own branch in its own folder, so your checkout stays untouched.' : 'Any folder kept in git.'}</p>
+      <div className="folder-field">
+        <input
+          id="folder"
+          ref={folderRef}
+          className="mono"
+          aria-label="Project folder"
+          placeholder="/path/to/repo"
+          value={folder}
+          onChange={(e) => setFolder(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && submit()}
+        />
+        <button type="button" className="quiet" onClick={browse}>
+          Browse
         </button>
       </div>
-      <label className="field-label">Default agent for this project</label>
-      <AgentChoice
-        agents={agents}
-        value={agent}
-        onChange={(k) => {
-          touched.current = true;
-          setAgent(k);
-        }}
-      />
-      <label className="field-label">When a task is finished</label>
-      <div className="seg" role="group" aria-label="When a task is finished">
-        <button type="button" aria-pressed={mode === 'local'} onClick={() => setMode('local')}>
-          Review & merge here
-          <small>You check the diff, then merge</small>
-        </button>
-        <button type="button" aria-pressed={mode === 'pr'} onClick={() => setMode('pr')}>
-          Open a pull request
-          <small>Cleaned up after it merges</small>
-        </button>
+      <div className="rows">
+        <div className="row">
+          <span className="row-label">Agent</span>
+          <span className="row-control">
+            <AgentModelMenu
+              agents={agents}
+              agent={agent}
+              withModels={false}
+              onChange={(k) => {
+                touched.current = true;
+                setAgent(k);
+              }}
+            />
+          </span>
+        </div>
+        <div className="row">
+          <span className="row-label">When done</span>
+          <span className="row-control">
+            <FinishMenu value={mode} onChange={setMode} />
+          </span>
+        </div>
       </div>
       {error && (
         <div className="notice error" role="alert">
@@ -491,34 +440,48 @@ function NewTask({ p, agents, onDone }: { p: Project; agents: AgentInfo[] | null
 
   return (
     <div className="new-task">
-      <label className="field-label" htmlFor={`t-${p.id}`}>
-        Title
-      </label>
-      <input id={`t-${p.id}`} ref={titleRef} placeholder="Fix the token refresh race" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} />
-      <label className="field-label" htmlFor={`p-${p.id}`}>
-        What should the agent do?
-      </label>
+      <input
+        id={`t-${p.id}`}
+        ref={titleRef}
+        className="task-title"
+        aria-label="Task title"
+        placeholder="Task title"
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        maxLength={80}
+      />
       <textarea
         id={`p-${p.id}`}
-        placeholder="The goal, any constraints, and how to tell it's done."
+        aria-label="What should the agent do?"
+        placeholder="What should the agent do? The goal, any constraints, and how to tell it's done."
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && (e.metaKey || e.ctrlKey) && submit()}
       />
-      <label className="field-label">Agent</label>
-      <AgentModelPicker agents={agents} agent={agent} model={model} onAgent={setAgent} onModel={setModel} />
       {error && (
         <div className="notice error" role="alert">
           {error}
         </div>
       )}
-      <div className="form-actions">
-        <button type="button" className="quiet" onClick={onDone}>
-          Cancel
-        </button>
-        <button type="button" className="primary" disabled={busy} onClick={submit}>
-          {busy ? 'Creating branch…' : 'Start agent'}
-        </button>
+      <div className="task-foot">
+        <AgentModelMenu
+          agents={agents}
+          agent={agent}
+          model={model}
+          align="left"
+          onChange={(k, m) => {
+            setAgent(k);
+            setModel(m);
+          }}
+        />
+        <span className="task-buttons">
+          <button type="button" className="quiet" onClick={onDone}>
+            Cancel
+          </button>
+          <button type="button" className="primary" disabled={busy} onClick={submit}>
+            {busy ? 'Starting…' : 'Start'}
+          </button>
+        </span>
       </div>
     </div>
   );
@@ -561,21 +524,24 @@ function AgentsPane({ agents }: { agents: AgentInfo[] | null }) {
                 <span className="muted small agent-state">{text}</span>
                 {a.isDefault ? (
                   <span className="main-controls">
-                    <span className="tag">main</span>
+                    <span className="tag">Main</span>
                     {(a.models?.length ?? 0) > 0 && (
-                      <select
-                        className="mini"
-                        aria-label={`Default model for ${a.label}`}
-                        value={a.defaultModel ?? ''}
-                        onChange={(e) => req({ action: 'setDefaultAgent', agent: a.kind, model: e.target.value })}
-                      >
-                        <option value="">CLI default</option>
-                        {a.models!.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label}
-                          </option>
-                        ))}
-                      </select>
+                      <Dropdown
+                        label={`Default model for ${a.label}`}
+                        value={a.defaultModel ? modelLabel(a, a.defaultModel) : 'CLI default'}
+                        groups={[
+                          {
+                            key: 'm',
+                            heading: 'Default model for new tasks',
+                            items: [{ id: '', label: 'CLI default' }, ...a.models!].map((m) => ({
+                              key: m.id,
+                              label: m.label,
+                              selected: (a.defaultModel ?? '') === m.id,
+                              onSelect: () => void req({ action: 'setDefaultAgent', agent: a.kind, model: m.id }),
+                            })),
+                          },
+                        ]}
+                      />
                     )}
                   </span>
                 ) : (
@@ -605,8 +571,8 @@ const CSS = `
 .ws-head h1 { font-size: 22px; line-height: 1.15; }
 .pulse-line { margin: 5px 0 0; font-size: 12px; }
 .pulse-line > span { white-space: nowrap; }
-.live-word { color: var(--live); font-weight: 600; }
-.needs { color: var(--waiting); font-weight: 600; }
+.live-word { color: var(--live); font-weight: 500; }
+.needs { color: var(--waiting); font-weight: 500; }
 .head-actions { display: flex; gap: 2px; margin-top: 2px; }
 .small { font-size: 11.5px; }
 .row-gap { margin-top: 8px; }
@@ -614,22 +580,22 @@ const CSS = `
 .project { padding: 12px 12px 8px; }
 .project-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .project-title { min-width: 0; cursor: pointer; border-radius: 10px; margin: -4px -6px; padding: 4px 6px; transition: background 0.15s; }
-.project-title:hover { background: rgba(255, 255, 255, 0.55); }
+.project-title:hover { background: rgba(var(--ink-rgb), 0.035); }
 .info-hint { font-family: var(--sans); font-size: 14px; color: var(--lichen); opacity: 0; transition: opacity 0.15s, transform 0.15s; display: inline-block; }
 .project-title:hover .info-hint, .project-title:focus-visible .info-hint { opacity: 1; transform: translateX(2px); }
-.project-title h2 { font-size: 17px; line-height: 1.2; }
+.project-title h2 { font-size: 17px; line-height: 1.25; }
 .path { color: var(--lichen); font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-actions { position: relative; display: flex; gap: 2px; align-items: center; flex: none; }
-.new-task-btn { width: 100%; margin: 6px 0 4px; border-radius: 10px; background: rgba(47, 107, 79, 0.07); border-color: transparent; color: var(--fern); text-align: left; padding: 7px 10px; }
-.new-task-btn:hover { background: rgba(47, 107, 79, 0.12); border-color: transparent; }
+.new-task-btn { width: 100%; margin: 6px 0 4px; border-radius: 8px; background: transparent; border: 1px dashed var(--line-strong); color: var(--lichen); text-align: left; padding: 6px 10px; }
+.new-task-btn:hover { background: #fff; border-color: rgba(var(--accent-rgb), 0.35); color: var(--fern); }
 .menu { position: absolute; right: 0; top: 30px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
 .menu button { text-align: left; border-radius: 8px; }
 
 .runs { list-style: none; margin: 10px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.run { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 10px; cursor: pointer; transition: background 0.15s; }
-.run:hover { background: rgba(255, 255, 255, 0.6); }
+.run { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; transition: background 0.15s; }
+.run:hover { background: rgba(var(--ink-rgb), 0.035); }
 .run-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.run-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.run-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 450; }
 .packet { font-family: var(--mono); font-size: 10.5px; color: var(--lichen); }
 .run-meta { font-size: 11.5px; color: var(--lichen); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .err-hint { color: var(--fault); }
@@ -639,38 +605,46 @@ const CSS = `
 .finished-toggle { font-size: 11.5px; margin: 0 0 2px; }
 .cos-entry { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 14px; border-radius: var(--radius); font-weight: 400; }
 .cos-entry:hover { background: var(--pane-strong); }
-.cos-name { font-family: var(--serif); font-size: 16px; color: var(--moss); }
+.cos-name { font-family: var(--display); font-size: 16px; letter-spacing: -0.01em; color: var(--moss); }
 .cos-line { font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
 button { white-space: nowrap; }
-.seg button { white-space: normal; }
-.seg.grid2 { display: grid; grid-template-columns: 1fr 1fr; }
 
-.new-task { margin-top: 10px; padding-top: 4px; border-top: 1px solid var(--line); }
-.form-card { padding: 14px; }
-.form-card h2 { font-size: 17px; }
-.lede { margin: 6px 0 2px; }
+.new-task { margin-top: 10px; padding: 10px 0 2px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+.new-task .task-title { font-weight: 500; }
+.new-task textarea { min-height: 72px; }
+.task-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.task-foot .dd { flex: 0 1 auto; margin-left: -8px; }
+.task-foot .dd-trigger { font-size: 12.5px; }
+.task-buttons { display: flex; gap: 2px; flex: none; }
+.task-buttons .quiet { padding: 4px 8px; }
+.form-card { padding: 16px 16px 14px; }
+.form-card h2 { font-size: 18px; }
+.lede { margin: 4px 0 12px; font-size: 12.5px; line-height: 1.5; }
+.folder-field { display: flex; align-items: center; gap: 2px; padding: 2px 3px 2px 0; border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; }
+.folder-field:focus-within { border-color: rgba(var(--accent-rgb), 0.5); }
+.folder-field input { flex: 1; min-width: 0; border: none; background: transparent; }
+.folder-field input:focus-visible { outline: none; }
+.folder-field button { flex: none; }
+.form-card .rows { margin-top: 14px; }
 .input-row { display: flex; gap: 6px; }
 .input-row input { flex: 1; min-width: 0; }
-.form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; }
+.form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
 .notice { margin-top: 10px; }
-.add-project { align-self: flex-start; background: transparent; border-style: dashed; border-color: rgba(47, 107, 79, 0.3); color: var(--fern); }
+.add-project { align-self: flex-start; background: transparent; border-color: var(--line-strong); color: var(--moss); }
+.add-project:hover { background: #fff; }
 
 .agents { padding: 4px 6px; }
 .agents-head { display: flex; justify-content: space-between; align-items: center; }
-.agents h3 { font-size: 14px; }
+.agents h3 { font-size: 12px; font-family: var(--sans); font-weight: 500; color: var(--lichen); letter-spacing: 0; }
 .agents ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .agents li { display: flex; align-items: center; gap: 8px; }
-.agent-name { font-weight: 500; min-width: 58px; }
+.agent-name { font-weight: 450; min-width: 58px; }
 .agent-state { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.main-controls { display: inline-flex; gap: 6px; align-items: center; flex: none; }
-.tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--fern); background: rgba(47, 107, 79, 0.1); border-radius: 999px; padding: 1px 7px; margin-left: 6px; }
+.main-controls { display: inline-flex; gap: 2px; align-items: center; flex: none; }
+.main-controls .dd-trigger { padding: 1px 6px; font-size: 12px; }
 .main-controls .tag { margin-left: 0; }
-select.mini { width: auto; padding: 1px 6px; font-size: 11.5px; border-radius: 8px; }
 .make-main { padding: 1px 9px; font-size: 11.5px; opacity: 0; transition: opacity 0.15s; }
 .agents li:hover .make-main, .make-main:focus-visible { opacity: 1; }
-.choice-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 10px; background: rgba(255, 255, 255, 0.55); border: 1px solid var(--line); }
-.choice-line strong { font-weight: 600; }
-.picker-open .input-row select { flex: 1; min-width: 0; }
 `;
 
 export const WORKSPACE_CSS = scope(CSS, '.ws');
