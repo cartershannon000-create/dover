@@ -52,6 +52,11 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       maxPerProject: cfg().get<number>('limits.maxPerProject') ?? 2,
       maxResumeAttempts: cfg().get<number>('resume.maxAttempts') ?? 3,
       prPollMinutes: cfg().get<number>('pr.pollMinutes') ?? 10,
+      summarizer: {
+        enabled: cfg().get<boolean>('summarizer.enabled') ?? true,
+        agent: (cfg().get<string>('summarizer.agent') ?? '') as AgentKind | '',
+        model: cfg().get<string>('summarizer.model') ?? '',
+      },
       agents: Object.fromEntries(
         AGENT_KINDS.map((k) => [k, { path: cfg().get<string>(`agents.${k}.path`) || undefined, useWsl: cfg().get<boolean>(`agents.${k}.useWsl`) ?? false }]),
       ),

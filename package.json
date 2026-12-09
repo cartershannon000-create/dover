@@ -239,18 +239,26 @@
         "metaharness.summarizer.agent": {
           "type": "string",
           "enum": [
+            "",
             "claude",
             "codex",
             "cursor",
             "copilot"
           ],
-          "default": "claude",
-          "description": "CLI that writes session summaries (D14)."
+          "enumItemLabels": [
+            "The task's own agent",
+            "Claude Code",
+            "Codex",
+            "Cursor",
+            "Copilot"
+          ],
+          "default": "",
+          "description": "Agent that writes session summaries."
         },
         "metaharness.summarizer.model": {
           "type": "string",
-          "default": "haiku",
-          "description": "Model for the summarizer."
+          "default": "",
+          "description": "Model for session summaries. Empty: a small, fast model (Haiku for Claude Code; the CLI's default otherwise)."
         },
         "metaharness.limits.maxRunning": {
           "type": "number",
@@ -370,6 +378,11 @@
           "type": "boolean",
           "default": false,
           "description": "Open the Meta-Harness panel when the window starts (used by the test sandbox)."
+        },
+        "metaharness.summarizer.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "When a task ends, have an agent write its result packet and update the project's CONTEXT.md (spec \u00a74.11). It runs with no tools; Meta-Harness writes the files."
         }
       }
     }

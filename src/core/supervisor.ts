@@ -78,6 +78,8 @@ export class ReadOnlyError extends Error {
  * Owns every agent process (spec §4.4). Events:
  *  - 'event' (runId, HarnessEvent): a transcript event was recorded
  *  - 'change': run state changed (re-emitted from StateStore)
+ *  - 'ended' (RunRecord): a run finished, failed or was cancelled, or its terminal session
+ *    closed; the summarizer writes its result packet (spec §4.11)
  */
 export class Supervisor extends EventEmitter {
   private live = new Map<string, AgentRun>();
@@ -230,7 +232,7 @@ export class Supervisor extends EventEmitter {
       this.userStopped.set(runId, 'cancelled');
       live.kill();
     } else {
-      this.deps.state.patch(runId, { status: 'cancelled', pendingPrompt: undefined });
+      this.emit('ended', this.deps.state.patch(runId, { status: 'cancelled', pendingPrompt: undefined }));
     }
   }
 
@@ -479,9 +481,10 @@ export class Supervisor extends EventEmitter {
   private end(runId: string, status: 'done' | 'cancelled', outcome: RunOutcome, cleanupNote?: string, prUrl?: string): void {
     const patch: Partial<RunRecord> = { status, outcome, cleanupNote, pendingPrompt: undefined };
     if (prUrl) patch.prUrl = prUrl;
-    this.deps.state.patch(runId, patch);
+    const run = this.deps.state.patch(runId, patch);
     this.recorder(runId).updateMeta({ status, endedAt: nowIso() });
     this.deps.audit.write('finish', { runId, status, outcome });
+    this.emit('ended', run);
   }
 
   private assertBetweenTurns(run: RunRecord): void {
@@ -541,7 +544,7 @@ export class Supervisor extends EventEmitter {
       role: 'system',
       text: `Terminal session closed.${saved ? ` Native transcript saved to ${saved}.` : ''} Turns from the terminal are in the native transcript.`,
     });
-    if (!this.readOnly) this.deps.state.patch(runId, { status: 'idle' });
+    if (!this.readOnly) this.emit('ended', this.deps.state.patch(runId, { status: 'idle' }));
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -690,6 +693,7 @@ export class Supervisor extends EventEmitter {
     this.saveNative(run);
     this.recorder(runId).updateMeta({ status, endedAt: nowIso() });
     if (status === 'failed') this.deps.audit.write('failed', { runId, error: run.lastError });
+    if (status === 'failed' || status === 'cancelled') this.emit('ended', run);
     if (status === 'idle') void this.detectPr(runId, turnText);
     this.pump();
   }

@@ -32,6 +32,8 @@ export interface StartOpts {
   permissionProfile: PermissionProfile;
   /** Network access for the sandbox (needed to push in PR finish mode). */
   network?: boolean;
+  /** No tools at all: the summarizer only reads its prompt and answers (spec §4.11). */
+  toolless?: boolean;
   /** Scratch folder for temp files (e.g. system prompt file). */
   tmpDir: string;
 }

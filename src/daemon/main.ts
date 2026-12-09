@@ -6,7 +6,9 @@ import { HarnessPaths } from '../core/paths';
 import { ProjectRegistry } from '../core/registry';
 import { AuditLog, StateStore } from '../core/state';
 import { Supervisor } from '../core/supervisor';
+import { Summarizer } from '../core/summarizer';
 import { TodoStore } from '../core/todos';
+import { AgentKind } from '../core/types';
 import { DaemonSettings, daemonSocketPath, fileHash } from './protocol';
 import { DaemonServer } from './server';
 
@@ -38,6 +40,21 @@ async function main(): Promise<void> {
   const todos = new TodoStore(paths);
   const adapters = createAdapters((kind) => settings.agents[kind] ?? {});
   const sup = new Supervisor({ paths, registry, state, audit: new AuditLog(paths), adapters, settings: () => settings, log });
+
+  // Session summaries (spec §4.11): one at a time, outside the agent cap.
+  const SMALL_MODEL: Partial<Record<AgentKind, string>> = { claude: 'haiku' };
+  const summarizer = new Summarizer({
+    adapters,
+    project: (run) => registry.get(run.projectId),
+    choose: (run) => {
+      const agent = settings.summarizer?.agent || run.agent;
+      return { agent, model: settings.summarizer?.model || SMALL_MODEL[agent] };
+    },
+    log,
+  });
+  sup.on('ended', (run) => {
+    if (settings.summarizer?.enabled !== false) summarizer.enqueue(run);
+  });
 
   const build = fileHash(__filename);
   let pollMinutes = 0;
@@ -72,6 +89,14 @@ async function main(): Promise<void> {
 
   await server.ready;
   sup.recoverOnActivation();
+
+  // Retry summaries that fell back to metadata last time (needs_summary in the result packet).
+  if (settings.summarizer?.enabled !== false) {
+    for (const project of registry.list()) {
+      const ended = sup.runs(project.id).filter((r) => r.status === 'done' || r.status === 'cancelled' || r.status === 'failed');
+      for (const id of Summarizer.needsSummary(project.repoPath, ended.map((r) => r.runId))) summarizer.enqueue(sup.get(id)!);
+    }
+  }
 
   // projects.json and todos.json can change behind everyone's back (edited by hand, synced, a
   // window that lost its connection): reload and tell every window. Our own and the windows'

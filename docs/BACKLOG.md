@@ -95,7 +95,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 **Done when:** typing "fix X in project A and Y in project B" in the CoS chat produces two packets and two runs, shown as cards that update live.
 
-## WP-09 Summarizer: result packets and CONTEXT.md (M5) · Ready
+## WP-09 Summarizer: result packets and CONTEXT.md (M5) · Done
 
 **Spec:** §4.8 result packet, §4.11, US-19, US-22.
 
@@ -107,6 +107,8 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - Use a queue so summaries don't compete with work for agent slots.
 
 **Done when:** core tests cover condensing (tool output truncated to 2 KB), parsing the summarizer's output, and the fallback. A finished run in the sandbox gets a result packet, and its project's `CONTEXT.md` changes.
+
+**As built:** `src/core/summarizer.ts`, run by the daemon on the Supervisor's new `ended` event (finish, cancel, failure, terminal closed). The agent runs with `toolless` (Claude `--tools ""`; Codex read-only sandbox) in a scratch folder, and answers between `<<<RESULT>>>`/`<<<CONTEXT>>>` markers; it may downgrade `done` to `partial`. A fallback packet carries `needs_summary: true` and is retried when the daemon next starts. Commits are read from the branch, or from the merge commit once the branch is gone. Settings: `metaharness.summarizer.{enabled,agent,model}` (default: the run's agent; Haiku for Claude). Checked against the real Claude CLI: about 12 s per summary with Haiku.
 
 ## WP-10 Daily summaries and Close Day (M5) · Needs WP-09
 

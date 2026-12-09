@@ -148,6 +148,7 @@ export class CodexAdapter implements AgentAdapter {
    * it must be a writable root or commits fail.
    */
   private configArgs(opts: StartOpts): string[] {
+    if (opts.toolless) return ['-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', ...(opts.model ? ['-m', opts.model] : [])];
     if (opts.permissionProfile !== 'auto') return []; // 'ask' → use the user's own Codex config (spec §4.6)
     const a = ['-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="never"'];
     if (opts.writableDirs?.length) a.push('-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(opts.writableDirs)}`);

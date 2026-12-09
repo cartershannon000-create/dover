@@ -35,6 +35,8 @@ export interface DaemonSettings {
   maxResumeAttempts: number;
   prPollMinutes: number;
   agents: Partial<Record<AgentKind, AdapterSettings>>;
+  /** Session summaries (spec §4.11). Empty agent = the run's own agent; empty model = a small one. */
+  summarizer?: { enabled: boolean; agent: AgentKind | ''; model: string };
 }
 
 /** Supervisor methods a window may call; each maps to the Supervisor method of the same name. */
