@@ -358,6 +358,7 @@ The intent packet body becomes the first prompt. Where a CLI has no system-appen
   2. Then write the cross-project digest `cos/daily/<date>.md`.
 
   Re-running the same day overwrites that day's files (idempotent). Days missed while VS Code was closed are caught up on activation, up to 7.
+- *As built (WP-10):* daily files group result packets by the local day in their `finished` time. Today is written once after `metaharness.daily.time`. The previous 7 days are rewritten when they have results newer than their last write, so late work and missed days are caught up. With no model available, the files list the facts from the packets.
 - *As built (WP-09):* the summarizer runs in the background process, one summary at a time and outside the agent cap, with no tools in a scratch folder. It answers between `<<<RESULT>>>` and `<<<CONTEXT>>>` markers and may report `partial`. Result packets also record `title`, `agent` and `run_id`; a fallback packet carries `needs_summary: true` and is retried when the background process next starts. Agent and model: `metaharness.summarizer.agent` / `.model` (default: the run's own agent, Haiku for Claude Code).
 
 ### 4.12 Intake (D13)

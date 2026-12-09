@@ -45,6 +45,8 @@ export interface DaemonSettings {
   summarizer?: { enabled: boolean; agent: AgentKind | ''; model: string };
   /** GitHub issues as intake (spec §4.12). The token is VS Code's GitHub sign-in, if any; without one, `gh` is used. */
   issues?: { pollMinutes: number; githubToken?: string };
+  /** When the day's summaries are written, `HH:MM` local (D15). */
+  daily?: { time: string };
 }
 
 /** Supervisor methods a window may call; each maps to the Supervisor method of the same name. */
@@ -82,7 +84,9 @@ export type ClientMessage =
   /** The daemon's code was rebuilt: restart as soon as no agent is working. */
   | { id: number; op: 'restartWhenIdle' }
   /** The Chief of Staff: send a message, stop it, read its state, or start a new conversation. */
-  | { id: number; op: 'cos'; action: 'send' | 'intake' | 'interrupt' | 'state' | 'newSession'; text?: string };
+  | { id: number; op: 'cos'; action: 'send' | 'intake' | 'interrupt' | 'state' | 'newSession'; text?: string }
+  /** Write a day's summaries now (Close Day; spec §4.11). Default: today. */
+  | { id: number; op: 'closeDay'; day?: string };
 
 export interface HelloReply {
   protocol: number;

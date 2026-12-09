@@ -12,7 +12,7 @@ The spec is `docs/spec.md`, and the remaining work is in `docs/BACKLOG.md`. CLI 
 | M1: foundation + Claude | **Built.** Registry, tree, chat panel, Supervisor (queue, caps, auto-resume, single-window lock, kill switch), worktrees, intent packets, transcripts, terminal mode, Approval Drawer for "ask" projects |
 | M2: other adapters | Codex adapter written (needs its item events verified); Cursor and Copilot are placeholders |
 | M3: finish flows | **Built.** Finish → diff review → merge/discard (local), PR detection + 10-minute polling + cleanup (PR), worktree cleanup that never discards uncommitted work. Caps/queue/lock/kill switch/audit landed in M1 |
-| M5: summaries | **Session summaries built** (result packets + CONTEXT.md after every task); History of every finished task in the project overview; daily summaries to come |
+| M5: summaries | **Built.** Session summaries (result packets + CONTEXT.md after every task), History of every finished task, daily per-project summaries and a cross-project digest at 18:00 or on Close Day |
 | M4: Chief of Staff | **Built.** MCP tool server in the background process; CoS chat that plans packets and dispatches them, with live cards |
 | M6, M7 | Calendars and release CI still to come; reminders, to-dos (▶ goes to the Chief of Staff), GitHub-issue intake, the week strip, focus blocks and schedules of M6 are built. Remaining work: docs/BACKLOG.md |
 

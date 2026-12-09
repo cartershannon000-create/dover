@@ -119,7 +119,7 @@ Its runs have `source: chat`. The Chat view (`CosView`) renders tool calls as pl
 
 **As built:** `src/core/summarizer.ts`, run by the daemon on the Supervisor's new `ended` event (finish, cancel, failure, terminal closed). The agent runs with `toolless` (Claude `--tools ""`; Codex read-only sandbox) in a scratch folder, and answers between `<<<RESULT>>>`/`<<<CONTEXT>>>` markers; it may downgrade `done` to `partial`. A fallback packet carries `needs_summary: true` and is retried when the daemon next starts. Commits are read from the branch, or from the merge commit once the branch is gone. Settings: `metaharness.summarizer.{enabled,agent,model}` (default: the run's agent; Haiku for Claude). Checked against the real Claude CLI: about 12 s per summary with Haiku.
 
-## WP-10 Daily summaries and Close Day (M5) · Needs WP-09
+## WP-10 Daily summaries and Close Day (M5) · Done
 
 **Spec:** §4.11, US-20, D14, D15.
 
@@ -129,6 +129,16 @@ Its runs have `source: chat`. The Chat view (`CosView`) renders tool calls as pl
 - Re-running a day overwrites it (idempotent). Up to 7 missed days are caught up on activation.
 
 **Done when:** tests cover idempotency and catch-up.
+
+**As built:** `src/core/daily.ts` (`DailySummaries`), running in the background process.
+- **What it reads:** result packets, grouped by the local day in their `finished` time.
+- **What it writes:** for each project with results that day, `.metaharness/daily/<day>.md` (Done / Not finished / Open questions / Tomorrow). Then `cos/daily/<day>.md`, which adds the runs still open, and which the Chief of Staff is primed with the next day.
+- **How:** with the same toolless model call as session summaries (`askToolless`; `metaharness.summarizer.*`, Haiku by default). If that fails or summaries are off, it writes a plain list from the packets.
+- **When:** a 5-minute check (the first about 90 s after start) writes today once `metaharness.daily.time` has passed. It also rewrites any of the previous 7 days that has results newer than its last write; `cos/daily/written.json` records when each day was written. Work finished late today waits for tomorrow's catch-up rather than rewriting every few minutes.
+- **Close Day:** Reminders has an **End of day** section with **Close day**, and the command palette has **Meta-Harness: Close Day**. Both write today now and open the digest in Markdown preview.
+- **Idempotent:** re-running a day overwrites its files.
+
+Verified with the real Claude CLI (Haiku): one project daily plus the digest in about 10 s. Tests: `test/daily.test.ts` (idempotency, nothing-finished, catch-up limits, late work, fallback).
 
 ## WP-11 History: replay any past session (M5) · Done
 

@@ -200,6 +200,11 @@
         "command": "metaharness.chiefOfStaff",
         "title": "Chief of Staff",
         "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.closeDay",
+        "title": "Close Day (write today's summaries)",
+        "category": "Meta-Harness"
       }
     ],
     "menus": {

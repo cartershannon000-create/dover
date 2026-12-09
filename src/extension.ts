@@ -73,6 +73,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         model: cfg().get<string>('cos.model') ?? '',
       },
       issues: { pollMinutes: cfg().get<number>('issues.pollMinutes') ?? 15, githubToken },
+      daily: { time: cfg().get<string>('daily.time') || '18:00' },
       summarizer: {
         enabled: cfg().get<boolean>('summarizer.enabled') ?? true,
         agent: (cfg().get<string>('summarizer.agent') ?? '') as AgentKind | '',
@@ -211,6 +212,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         lastRunStatus: s.lastRunId ? sup.get(s.lastRunId)?.status : undefined,
       })),
       readOnly: !sup.connected,
+      dailyTime: cfg().get<string>('daily.time') || '18:00',
     }),
     (r) => handleReminders(r),
   );
@@ -368,6 +370,11 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         return schedules.update(r.id, r.patch);
       case 'removeSchedule':
         return schedules.remove(r.id);
+      case 'closeDay': {
+        const closed = await sup.closeDay();
+        if (closed.digest) await vscode.commands.executeCommand('markdown.showPreview', vscode.Uri.file(closed.digest));
+        return closed;
+      }
       case 'runSchedule': {
         const s = schedules.get(r.id);
         if (!s) throw new Error('That schedule no longer exists.');
@@ -653,6 +660,12 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   reg('metaharness.open', () => tabs.open());
   reg('metaharness.openNewTab', () => tabs.create());
   reg('metaharness.openSidebar', () => vscode.commands.executeCommand(`${WorkspaceView.id}.focus`));
+  reg('metaharness.closeDay', () =>
+    vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Writing today's summaries…" }, async () => {
+      const closed = (await handleReminders({ action: 'closeDay' })) as { digest?: string };
+      if (!closed.digest) void vscode.window.showInformationMessage('Nothing finished today, so there is nothing to sum up yet.');
+    }),
+  );
   reg('metaharness.chiefOfStaff', () => (tabs.count ? undefined : tabs.open(), setTimeout(() => panels.openCos(), tabs.count ? 0 : 600)));
   // After VS Code has restored any Meta-Harness tabs, so a restored tab isn't doubled.
   if (cfg().get<boolean>('revealOnStartup')) setTimeout(() => tabs.count === 0 && tabs.open(), 1500);

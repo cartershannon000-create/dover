@@ -336,30 +336,37 @@ export class Summarizer {
     return { file, summarized: !!output };
   }
 
-  private async ask(run: RunRecord, prompt: string): Promise<string> {
+  private ask(run: RunRecord, prompt: string): Promise<string> {
     const { agent, model } = this.deps.choose(run);
-    const adapter = this.deps.adapters[agent];
-    if (!adapter?.capabilities.verified) throw new Error(`${agent} can't summarize yet`);
-    const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-summary-'));
+    return askToolless(this.deps.adapters[agent], agent, model, prompt, this.deps.timeoutMs);
+  }
+}
+
+/**
+ * One answer from an agent with no tools, run in a throwaway folder (D14). Used for session
+ * summaries and daily summaries: the agent only writes text; the harness writes the files.
+ */
+export async function askToolless(adapter: AgentAdapter | undefined, agent: string, model: string | undefined, prompt: string, timeoutMs = 5 * 60_000): Promise<string> {
+  if (!adapter?.capabilities.verified) throw new Error(`${agent} can't summarize yet`);
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'mh-summary-'));
+  try {
+    const proc = adapter.start({ cwd: scratch, prompt, model, permissionProfile: 'auto', toolless: true, tmpDir: scratch });
+    const timer = setTimeout(() => proc.kill(), timeoutMs);
+    let text = '';
+    let error = '';
+    let ended: string | undefined;
     try {
-      const proc = adapter.start({ cwd: scratch, prompt, model, permissionProfile: 'auto', toolless: true, tmpDir: scratch });
-      const timer = setTimeout(() => proc.kill(), this.deps.timeoutMs ?? 5 * 60_000);
-      let text = '';
-      let error = '';
-      let ended: string | undefined;
-      try {
-        for await (const ev of proc.events) {
-          if (ev.t === 'text' && ev.role === 'assistant') text += `${ev.text}\n`;
-          else if (ev.t === 'error') error = ev.message;
-          else if (ev.t === 'turn_end') ended = ev.reason;
-        }
-      } finally {
-        clearTimeout(timer);
+      for await (const ev of proc.events) {
+        if (ev.t === 'text' && ev.role === 'assistant') text += `${ev.text}\n`;
+        else if (ev.t === 'error') error = ev.message;
+        else if (ev.t === 'turn_end') ended = ev.reason;
       }
-      if (ended !== 'done') throw new Error(error || `the summarizer stopped (${ended ?? 'no answer'})`);
-      return text;
     } finally {
-      fs.rmSync(scratch, { recursive: true, force: true });
+      clearTimeout(timer);
     }
+    if (ended !== 'done') throw new Error(error || `the summarizer stopped (${ended ?? 'no answer'})`);
+    return text;
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
 }

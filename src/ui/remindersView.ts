@@ -21,6 +21,8 @@ export interface RemindersSnapshot {
   projects: { id: string; name: string; agent?: AgentKind }[];
   schedules: ScheduleView[];
   readOnly: boolean;
+  /** When the day's summaries are written, HH:MM. */
+  dailyTime?: string;
 }
 
 export type RemindersRequest =
@@ -36,7 +38,9 @@ export type RemindersRequest =
   | { action: 'updateSchedule'; id: string; patch: SchedulePatch }
   | { action: 'removeSchedule'; id: string }
   /** Start the schedule's task now, outside its times. */
-  | { action: 'runSchedule'; id: string };
+  | { action: 'runSchedule'; id: string }
+  /** Write today's summaries now (Close Day, D15). */
+  | { action: 'closeDay' };
 
 export type ToReminders = { type: 'state'; state: RemindersSnapshot } | { type: 'res'; id: number; ok: boolean; value?: unknown; error?: string };
 

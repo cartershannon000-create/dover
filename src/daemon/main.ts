@@ -9,7 +9,8 @@ import { Supervisor } from '../core/supervisor';
 import { ChiefOfStaff } from '../core/cos';
 import { ScheduleStore } from '../core/schedules';
 import { IssuePoller, apiFetcher, ghFetcher } from '../core/issues';
-import { Summarizer } from '../core/summarizer';
+import { Summarizer, askToolless } from '../core/summarizer';
+import { DailySummaries } from '../core/daily';
 import { TodoStore } from '../core/todos';
 import { AgentKind } from '../core/types';
 import { DaemonSettings, daemonSocketPath, fileHash } from './protocol';
@@ -172,6 +173,32 @@ async function main(): Promise<void> {
   fireSchedules();
   const scheduleTimer = setInterval(fireSchedules, 30_000);
 
+  // Daily summaries (spec §4.11, D15): at the configured time, on Close Day, and catching up to 7 missed days.
+  const daily = new DailySummaries({
+    paths,
+    projects: () => registry.list(),
+    runs: () => sup.runs(),
+    time: () => settings.daily?.time || '18:00',
+    ask: async (prompt) => {
+      if (settings.summarizer?.enabled === false) throw new Error('summaries are turned off (metaharness.summarizer.enabled)');
+      const agent = settings.summarizer?.agent || settings.cos?.agent || 'claude';
+      return askToolless(adapters[agent], agent, settings.summarizer?.model || SMALL_MODEL[agent], prompt);
+    },
+    log,
+  });
+  server.setDaily(daily);
+  let dailyBusy = false;
+  const dailyTick = () => {
+    if (dailyBusy) return;
+    dailyBusy = true;
+    void daily
+      .catchUp()
+      .catch((err) => log(`daily summaries: ${(err as Error).message}`))
+      .finally(() => (dailyBusy = false));
+  };
+  const dailyFirst = setTimeout(dailyTick, 90_000);
+  const dailyTimer = setInterval(dailyTick, 5 * 60_000);
+
   // GitHub issues as intake (spec §4.12): labelled issues go to the Chief of Staff, once each.
   const issues = new IssuePoller({
     projects: () => registry.list(),
@@ -197,6 +224,8 @@ async function main(): Promise<void> {
     cos.shutdown();
     clearInterval(scheduleTimer);
     clearInterval(issueTimer);
+    clearInterval(dailyTimer);
+    clearTimeout(dailyFirst);
     server.close();
     lock.release();
     process.exit(0);

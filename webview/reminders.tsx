@@ -138,7 +138,38 @@ export function RemindersApp() {
       )}
 
       {!selected && <Schedules schedules={s.schedules} projects={s.projects} readOnly={s.readOnly} act={act} projectName={projectName} />}
+      {!selected && s.projects.length > 0 && <CloseDay time={s.dailyTime} readOnly={s.readOnly} />}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- close day
+
+/** Close Day (D15): write today's summaries now, then open the digest. */
+function CloseDay({ time, readOnly }: { time?: string; readOnly: boolean }) {
+  const [state, setState] = useState<{ busy?: boolean; said?: string; error?: string }>({});
+  const close = () => {
+    setState({ busy: true });
+    req({ action: 'closeDay' }).then(
+      (v) => {
+        const r = v as { files: string[]; digest?: string };
+        setState({ said: r.digest ? `Wrote summaries for ${r.files.length} project${r.files.length === 1 ? '' : 's'} and the day's digest.` : 'Nothing finished today, so there is nothing to sum up yet.' });
+      },
+      (e: Error) => setState({ error: e.message }),
+    );
+  };
+  return (
+    <section className="group g-close" aria-label="End of day">
+      <div className="day-head">
+        <h3>End of day</h3>
+        <button className="quiet close-day" disabled={readOnly || state.busy} onClick={close} title="Summarise what finished today, per project and across projects">
+          {state.busy ? 'Writing…' : 'Close day'}
+        </button>
+      </div>
+      <p className="muted close-note" role="status">
+        {state.error ?? state.said ?? `Summaries of the day's finished work are written at ${time || '18:00'}, or now with Close day. The Chief of Staff starts tomorrow from the digest.`}
+      </p>
+    </section>
   );
 }
 
@@ -732,6 +763,8 @@ const CSS = `
 .todo:hover .todo-actions, .todo:focus-within .todo-actions, .todo.overdue .todo-actions { opacity: 1; }
 .todo-actions button { padding: 2px 7px; font-size: 12px; }
 .start { color: var(--fern); }
+.close-day { color: var(--fern); font-weight: 600; }
+.close-note { font-size: 11.5px; margin: 0 6px 6px; line-height: 1.45; }
 .todo-actions .more { position: relative; }
 .todo-actions .menu { position: absolute; right: 0; top: 24px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
 .todo-actions .menu button { padding: 6px 10px; text-align: left; border-radius: 8px; }

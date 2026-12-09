@@ -6,6 +6,7 @@ import type { TodoStore } from '../core/todos';
 import { ACTIVE_STATUSES } from '../core/types';
 import type { ChiefOfStaff } from '../core/cos';
 import type { ScheduleStore } from '../core/schedules';
+import type { DailySummaries } from '../core/daily';
 import { ClientMessage, DaemonMessage, DaemonSettings, HelloReply, METHODS, PROTOCOL, SharedFile, SupervisorMethod, onLines, sendLine } from './protocol';
 
 export interface DaemonServerDeps {
@@ -14,6 +15,7 @@ export interface DaemonServerDeps {
   todos: TodoStore;
   schedules?: ScheduleStore;
   cos?: ChiefOfStaff;
+  daily?: DailySummaries;
   build?: string;
   log: (m: string) => void;
   /** A window sent its settings (the first hello, or a configuration change). */
@@ -42,6 +44,12 @@ export class DaemonServer {
   private tick?: NodeJS.Timeout;
   private idleSince = Date.now();
   private restartPending = false;
+  private closingDay = 0;
+
+  /** Daily summaries are made after the server is up (they need the settings windows send). */
+  setDaily(daily: DailySummaries): void {
+    this.deps.daily = daily;
+  }
   private exiting = false;
   private started = false;
   private firstHello?: () => void;
@@ -162,6 +170,15 @@ export class DaemonServer {
           else if (m.action === 'newSession') cos.newSession();
           return reply({ id: m.id, ok: true, value: cos.state() });
         }
+        case 'closeDay': {
+          if (!this.deps.daily) throw new Error('Daily summaries are not available.');
+          this.closingDay++;
+          try {
+            return reply({ id: m.id, ok: true, value: await this.deps.daily.closeDay(m.day) });
+          } finally {
+            this.closingDay--;
+          }
+        }
         case 'restartWhenIdle':
           this.restartPending = true;
           reply({ id: m.id, ok: true, value: { working: this.working() } });
@@ -186,7 +203,7 @@ export class DaemonServer {
 
   /** An agent is mid-turn or a terminal is open: not a moment to restart. */
   private working(): boolean {
-    return this.deps.cos?.state().status === 'running' || this.deps.sup.runs().some((r) => ACTIVE_STATUSES.includes(r.status) || r.status === 'interactive');
+    return this.closingDay > 0 || this.deps.cos?.state().status === 'running' || this.deps.sup.runs().some((r) => ACTIVE_STATUSES.includes(r.status) || r.status === 'interactive');
   }
 
   private scheduleRuns(): void {

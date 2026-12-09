@@ -247,6 +247,7 @@ export const SCENARIOS: Scenario[] = [
   { name: 'sidebar-chat-approval-bash', page: 'chat', surface: 'docked', width: 340, height: 900, chat: approvalBashChat },
   { name: 'sidebar-chat-finished', page: 'chat', surface: 'docked', width: 340, height: 900, chat: finishedChat },
   { name: 'sidebar-reminders', page: 'reminders', surface: 'view', width: 340, height: 900, reminders: rem(REMINDERS) },
+  { name: 'sidebar-reminders-tall', page: 'reminders', surface: 'view', width: 340, height: 1500, reminders: rem(REMINDERS) },
   { name: 'empty-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE) },
   { name: 'empty-chat', page: 'chat', surface: 'docked', width: 340, height: 600, chat: [{ ...choices, runs: [] }, { type: 'empty' }] },
   { name: 'empty-reminders', page: 'reminders', surface: 'view', width: 340, height: 600, reminders: rem({ ...REMINDERS, todos: [], schedules: [] }) },

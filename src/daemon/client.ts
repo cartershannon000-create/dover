@@ -1,4 +1,5 @@
 import type { CosState } from '../core/cos';
+import type { DayClosed } from '../core/daily';
 import { EventEmitter } from 'events';
 import * as net from 'net';
 import type { ApprovalDecision, CreateRunInput, FinishCheck, Supervisor } from '../core/supervisor';
@@ -82,6 +83,7 @@ export class RemoteSupervisor extends EventEmitter {
   answerApproval = (runId: string, id: string, decision: ApprovalDecision, message?: string) => this.call('answerApproval', runId, id, decision, message);
 
   /** The Chief of Staff (spec §4.7). Each returns its state, events included. */
+  closeDay = (day?: string) => this.request({ op: 'closeDay', day }) as Promise<DayClosed>;
   cos = (action: 'send' | 'intake' | 'interrupt' | 'state' | 'newSession', text?: string) => this.request({ op: 'cos', action, text }) as Promise<CosState>;
 
   /** This window wrote projects.json or todos.json; the daemon and the other windows re-read it. */
