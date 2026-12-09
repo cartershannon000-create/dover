@@ -72,8 +72,15 @@ footer button { padding: 7px 18px; }
 .notes h5 { font-size: 12.5px; font-weight: 700; margin: 12px 0 2px; }
 .notes ul { margin: 4px 0 8px; padding-left: 20px; }
 .notes p { margin: 6px 0; }
-.result { padding: 8px 0; border-bottom: 1px solid var(--line); }
-.result p { margin: 4px 0 0; font-size: 12.5px; }
+.pv-history { list-style: none; margin: 0; padding: 0; }
+.result { width: 100%; display: flex; flex-direction: column; gap: 3px; text-align: left; border: none; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; padding: 8px 8px; font-weight: 400; }
+.result:hover { background: rgba(255, 255, 255, 0.65); border-radius: 10px; }
+.result-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.result-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.result-when { flex: none; font-size: 11.5px; }
+.result-summary { font-size: 12.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.history-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
+.history-links { display: flex; gap: 4px; }
 `;
 
 // Narrow (side bar, or a slim pane): tighter everything.

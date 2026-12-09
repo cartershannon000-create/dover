@@ -123,6 +123,7 @@ const PROJECT_CHOICES = [
 
 const choices: ToWebview = { type: 'choices', runs: CHOICES, projects: PROJECT_CHOICES };
 const runChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[0], events: EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false }];
+const finishedChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[3], events: EVENTS.slice(0, 8), projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false, hasResult: true }];
 
 const OVERVIEW: ProjectOverview = {
   id: 'p1',
@@ -136,7 +137,11 @@ const OVERVIEW: ProjectOverview = {
     '# Project Context\n\n## Current state\nAuth service for the billing platform. Token refresh is being made **single-flight**; the webhook sender gets retries.\n\n## Key decisions\n- Postgres 16, `pg` driver 8.x\n- All tokens via `SessionStore`, never cached in handlers\n\n## Next steps\n1. Land the refresh race fix\n2. Upgrade the pg driver',
   counts: { working: 1, open: 3, finished: 1 },
   openRuns: API_RUNS.filter((r) => r.status !== 'done').map((r) => ({ runId: r.runId, packetId: r.packetId, title: r.title, status: r.status })),
-  results: [{ packetId: '0004', title: 'Rename config keys', status: 'done', when: '2 hours ago', summary: 'Renamed AUTH_* keys to SESSION_*, kept the old names as aliases for one release, and updated the docs.' }],
+  history: [
+    { runId: 'd', packetId: '0004', title: 'Rename config keys', agent: 'claude', status: 'done', outcome: 'merged', when: iso(-2 * HOUR), summary: 'Renamed AUTH_* keys to SESSION_*, kept the old names as aliases for one release, and updated the docs.' },
+    { runId: 'g', packetId: '0003', title: 'Add request tracing', agent: 'claude', status: 'done', outcome: 'merged', resultStatus: 'partial', when: iso(-26 * HOUR), summary: 'Added OpenTelemetry spans to the HTTP client and the session store. The database spans are not done yet: the pg driver upgrade (0005) comes first.' },
+    { runId: 'h', packetId: '0002', title: 'Try a Redis session cache', agent: 'codex', status: 'cancelled', outcome: 'discarded', when: iso(-3 * 24 * HOUR) },
+  ],
 };
 
 const REMINDERS: RemindersSnapshot = {
@@ -171,8 +176,10 @@ export const SCENARIOS: Scenario[] = [
   tab('tab-900', 900),
   tab('tab-520', 520),
   tab('tab-project-1400', 1400, [choices, { type: 'project', info: OVERVIEW }]),
+  { ...tab('tab-project-tall', 1100, [choices, { type: 'project', info: OVERVIEW }]), height: 1500 },
   { name: 'sidebar-workspace', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE) },
   { name: 'sidebar-chat', page: 'chat', surface: 'docked', width: 340, height: 900, chat: runChat },
+  { name: 'sidebar-chat-finished', page: 'chat', surface: 'docked', width: 340, height: 900, chat: finishedChat },
   { name: 'sidebar-reminders', page: 'reminders', surface: 'view', width: 340, height: 900, reminders: rem(REMINDERS) },
   { name: 'empty-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE) },
   { name: 'empty-chat', page: 'chat', surface: 'docked', width: 340, height: 600, chat: [{ ...choices, runs: [] }, { type: 'empty' }] },

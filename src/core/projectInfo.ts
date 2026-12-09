@@ -1,7 +1,6 @@
 import * as fs from 'fs';
-import * as path from 'path';
 import { git } from './git';
-import { parseFrontmatter } from './packets';
+import { HistoryEntry, listHistory } from './history';
 import { repoPaths } from './paths';
 import { ACTIVE_STATUSES, Project, RunRecord, RunStatus } from './types';
 
@@ -18,7 +17,8 @@ export interface ProjectOverview {
   context: string;
   counts: { working: number; open: number; finished: number };
   openRuns: { runId: string; packetId: string; title: string; status: RunStatus }[];
-  results: { packetId: string; title: string; status: string; when?: string; summary: string }[];
+  /** Finished tasks, newest first, with their result summaries (History, US-21). */
+  history: HistoryEntry[];
 }
 
 const CLOSED: RunStatus[] = ['done', 'cancelled'];
@@ -41,7 +41,7 @@ export async function projectOverview(project: Project, runs: RunRecord[]): Prom
       finished: runs.length - open.length,
     },
     openRuns: open.map((r) => ({ runId: r.runId, packetId: r.packetId, title: r.title, status: r.status })),
-    results: recentResults(repo, 5),
+    history: listHistory(repo, project.id, runs),
   };
 }
 
@@ -72,29 +72,4 @@ function readContext(repo: string): string {
   } catch {
     return '';
   }
-}
-
-/** The last few result packets, newest first, as short summaries (spec §4.8). */
-export function recentResults(repo: string, n: number): ProjectOverview['results'] {
-  const dir = repoPaths.packets(repo);
-  if (!fs.existsSync(dir)) return [];
-  return fs
-    .readdirSync(dir)
-    .filter((f) => f.endsWith('.result.md'))
-    .sort()
-    .reverse()
-    .slice(0, n)
-    .map((f) => {
-      const text = fs.readFileSync(path.join(dir, f), 'utf8');
-      const fm = parseFrontmatter(text);
-      const body = text.replace(/^---[\s\S]*?---\s*/, '');
-      const summary = (body.match(/## Summary\s+([\s\S]*?)(\n## |$)/)?.[1] ?? body).trim().slice(0, 400);
-      return {
-        packetId: String(fm.id ?? f.slice(0, 4)),
-        title: String(fm.title ?? f.replace(/\.result\.md$/, '')),
-        status: String(fm.status ?? ''),
-        when: fm.finished ? String(fm.finished) : undefined,
-        summary,
-      };
-    });
 }

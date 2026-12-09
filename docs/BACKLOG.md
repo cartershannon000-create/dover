@@ -121,7 +121,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 **Done when:** tests cover idempotency and catch-up.
 
-## WP-11 History: replay any past session (M5) · Ready
+## WP-11 History: replay any past session (M5) · Done
 
 **Spec:** §3.2 History view, US-21.
 
@@ -130,6 +130,8 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - Opening one shows its transcript read-only in the Chat pane (same renderer, composer hidden), with a link to the raw `transcript.jsonl`.
 
 **Done when:** a merged and cleaned-up run can still be read in full.
+
+**As built:** `src/core/history.ts` lists finished runs from the run state *and* the session folders on disk, so tasks the state has forgotten still appear. History is a section of the project overview in Chat (⋯ → Overview and history), replacing "Recent results": each entry shows outcome, date and the result summary. A finished task opens read-only, and its footer links the result packet and the raw `transcript.jsonl`. Test: `test/history.test.ts`.
 
 ## WP-12 Approval Drawer for the `ask` profile (M1 remainder) · Needs WP-07
 

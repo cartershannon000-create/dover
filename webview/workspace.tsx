@@ -121,6 +121,9 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
             </button>
             {menu && (
               <div className="menu glass" role="menu" onMouseLeave={() => setMenu(false)}>
+                <button role="menuitem" className="quiet" onClick={() => (setMenu(false), openProject(p.id))}>
+                  Overview and history
+                </button>
                 <button role="menuitem" className="quiet" onClick={() => (setMenu(false), act({ action: 'openContext', projectId: p.id }))}>
                   Edit project notes (CONTEXT.md)
                 </button>

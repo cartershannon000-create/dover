@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FromWebview, RunChoice, RunCommand, ToWebview } from '../src/ui/chatPanel';
+import type { HistoryEntry } from '../src/core/history';
 import type { ProjectOverview } from '../src/core/projectInfo';
 import type { HarnessEvent, RunRecord, RunStatus } from '../src/core/types';
 import { channel } from './bridge';
@@ -28,7 +29,7 @@ type ToolResult = Extract<HarnessEvent, { t: 'tool_result' }>;
 export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; savedRunId?: string; onRunChange?: (runId?: string) => void }) {
   const [run, setRun] = useState<RunRecord>();
   const [events, setEvents] = useState<HarnessEvent[]>([]);
-  const [meta, setMeta] = useState({ projectName: '', agentLabel: '', readOnly: false });
+  const [meta, setMeta] = useState({ projectName: '', agentLabel: '', readOnly: false, hasResult: false });
   const [draft, setDraft] = useState('');
   const [showDebug, setShowDebug] = useState(false);
   const [banner, setBanner] = useState<string>();
@@ -48,7 +49,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         stick.current = true;
         setRun(m.run);
         setEvents(m.events);
-        setMeta({ projectName: m.projectName, agentLabel: m.agentLabel, readOnly: m.readOnly });
+        setMeta({ projectName: m.projectName, agentLabel: m.agentLabel, readOnly: m.readOnly, hasResult: !!m.hasResult });
         onRunChange?.(m.run.runId);
       } else if (m.type === 'event') {
         setEvents((prev) => (prev.some((p) => p.seq === m.ev.seq) ? prev : [...prev, m.ev]));
@@ -118,6 +119,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
 
   const canSend = !meta.readOnly && CAN_SEND.includes(run.status) && !run.worktreeRemoved;
   const active = ACTIVE.includes(run.status);
+  const finished = run.status === 'done' || run.status === 'cancelled';
   const send = () => {
     if (!draft.trim() || !canSend) return;
     ch.post({ type: 'send', text: draft });
@@ -176,6 +178,21 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         </div>
       </main>
 
+      {finished ? (
+        <footer className="glass history-foot">
+          <span className="muted">This task is finished; its conversation is kept here read-only.</span>
+          <span className="history-links">
+            {meta.hasResult && (
+              <button className="quiet" onClick={() => ch.post({ type: 'openFile', which: 'result' })}>
+                Result
+              </button>
+            )}
+            <button className="quiet" onClick={() => ch.post({ type: 'openFile', which: 'transcript' })}>
+              Raw transcript
+            </button>
+          </span>
+        </footer>
+      ) : (
       <footer className="glass">
         <textarea
           value={draft}
@@ -193,6 +210,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
           Send
         </button>
       </footer>
+      )}
     </div>
   );
 }
@@ -315,22 +333,28 @@ function ProjectView({ info, choices, projects, draft, setDraft }: { info: Proje
               </div>
             ) : (
               <p className="muted">
-                No notes yet. Notes are the handoff every agent reads when it starts here: where things stand, decisions, what's next. Use Edit notes to write them.
+                No notes yet. Notes are the handoff every agent reads when it starts here: where things stand, decisions, what's next. They're updated after each task finishes, or use Edit notes.
               </p>
             )}
           </section>
 
-          {info.results.length > 0 && (
+          {info.history.length > 0 && (
             <section className="pv-section">
-              <h3>Recent results</h3>
-              {info.results.map((r) => (
-                <div key={r.packetId} className="result">
-                  <div>
-                    <span className="packet">{r.packetId}</span> <strong>{r.title}</strong> <span className="muted">{r.status}</span>
-                  </div>
-                  <p className="muted">{r.summary}</p>
-                </div>
-              ))}
+              <h3>History</h3>
+              <ul className="pv-history">
+                {info.history.map((h) => (
+                  <li key={h.runId}>
+                    <button className="result" title="Read this task's full conversation" onClick={() => ch.post({ type: 'select', runId: h.runId })}>
+                      <span className="result-head">
+                        <span className="packet">{h.packetId}</span>
+                        <strong>{h.title}</strong>
+                        <span className="muted result-when">{historyWord(h)} · {shortDate(h.when)}</span>
+                      </span>
+                      {h.summary && <span className="muted result-summary">{h.summary}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
         </div>
@@ -455,6 +479,21 @@ function Actions({ run, canSend, active }: { run: RunRecord; canSend: boolean; a
       {finished && !run.worktreeRemoved && <Btn c="cleanupRun" label="Remove worktree" />}
     </>
   );
+}
+
+function historyWord(h: HistoryEntry): string {
+  if (h.resultStatus === 'partial') return 'Partly done';
+  if (h.resultStatus === 'failed') return 'Failed';
+  if (h.outcome) return OUTCOME_WORD[h.outcome] ?? h.outcome;
+  return h.status === 'cancelled' ? 'Cancelled' : 'Done';
+}
+
+function shortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = new Date();
+  const sameDay = d.toDateString() === today.toDateString();
+  return sameDay ? d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
 function statusHint(s: RunStatus, readOnly: boolean): string {

@@ -4,6 +4,8 @@ import { ProjectRegistry } from '../core/registry';
 import type { RemoteSupervisor } from '../daemon/client';
 import { readTranscript } from '../core/transcript';
 import { HarnessEvent, RunRecord } from '../core/types';
+import { historyRun, resultPacketOf } from '../core/history';
+import { repoPaths } from '../core/paths';
 import { projectOverview, type ProjectOverview } from '../core/projectInfo';
 import type { Port } from './hub';
 import { html } from './workspaceView';
@@ -37,7 +39,9 @@ export type FromWebview =
   | { type: 'showProject'; projectId: string }
   /** From a project overview: start a task in that project with your default agent and model. */
   | { type: 'newTask'; text: string }
-  | { type: 'projectAction'; action: 'editNotes' | 'openFolder' };
+  | { type: 'projectAction'; action: 'editNotes' | 'openFolder' }
+  /** A finished task: open its raw transcript.jsonl or its result packet. */
+  | { type: 'openFile'; which: 'transcript' | 'result' };
 
 /** One entry in the docked chat's task picker. */
 export interface RunChoice {
@@ -48,7 +52,7 @@ export interface RunChoice {
 
 /** Messages the extension sends to the webview. */
 export type ToWebview =
-  | { type: 'init'; run: RunRecord; events: HarnessEvent[]; projectName: string; agentLabel: string; readOnly: boolean }
+  | { type: 'init'; run: RunRecord; events: HarnessEvent[]; projectName: string; agentLabel: string; readOnly: boolean; hasResult?: boolean }
   | { type: 'empty' }
   | { type: 'project'; info: ProjectOverview }
   | { type: 'choices'; runs: RunChoice[]; projects: { id: string; name: string }[] }
@@ -144,7 +148,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
    * Meta-Harness tab. Used by the command palette, the finish flow and side-bar clicks.
    */
   open(runId: string, prefer?: 'sidebar'): void {
-    if (!this.sup.get(runId)) return;
+    if (!this.findRun(runId)) return;
     const target =
       prefer === 'sidebar' && this.sidebar
         ? this.sidebar.surface
@@ -196,7 +200,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
       existing.reveal();
       return;
     }
-    const run = this.sup.get(runId);
+    const run = this.findRun(runId);
     if (!run) return;
     const panel = vscode.window.createWebviewPanel('metaharness.chat', `${run.packetId} ${run.title}`, vscode.ViewColumn.Active, {
       enableScripts: true,
@@ -226,7 +230,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
           } else if (surface.port.kind === 'sidebar' && this.pendingSidebarProject) {
             surface.projectId = this.pendingSidebarProject;
             this.pendingSidebarProject = undefined;
-          } else if (msg.runId && this.sup.get(msg.runId)) surface.runId = msg.runId;
+          } else if (msg.runId && this.findRun(msg.runId)) surface.runId = msg.runId;
           else if (msg.projectId && this.registry.get(msg.projectId)) surface.projectId = msg.projectId;
           this.postChoicesTo(surface);
           return this.pushSurface(surface);
@@ -283,12 +287,14 @@ export class ChatPanels implements vscode.WebviewViewProvider {
         // Same commands as the command palette, so dialogs and confirmations are shared.
         await vscode.commands.executeCommand(`metaharness.${msg.command}`, runId);
         return;
+      case 'openFile':
+        return this.openFile(runId, msg.which);
     }
   }
 
   private pushSurface(surface: Surface): void {
     if (surface.projectId) return void this.postProject(surface);
-    const run = surface.runId ? this.sup.get(surface.runId) : undefined;
+    const run = surface.runId ? this.findRun(surface.runId) : undefined;
     if (!run) {
       surface.runId = undefined;
       surface.port.post({ type: 'empty' } satisfies ToWebview);
@@ -316,11 +322,32 @@ export class ChatPanels implements vscode.WebviewViewProvider {
     }, 400);
   }
 
+  /** A run the supervisor knows, or a finished one found only in a project's session folders (History). */
+  private findRun(runId: string): RunRecord | undefined {
+    const live = this.sup.get(runId);
+    if (live) return live;
+    for (const p of this.registry.list()) {
+      const r = historyRun(p.repoPath, p.id, runId);
+      if (r) return r;
+    }
+    return undefined;
+  }
+
+  private async openFile(runId: string, which: 'transcript' | 'result'): Promise<void> {
+    const run = this.findRun(runId);
+    const project = run && this.registry.get(run.projectId);
+    if (!run || !project) return;
+    const file = which === 'transcript' ? repoPaths.transcript(project.repoPath, runId) : resultPacketOf(project.repoPath, run);
+    if (!file) throw new Error('This task has no result packet yet.');
+    await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(file), { preview: true });
+  }
+
   private postInit(runId: string, post: (m: ToWebview) => void): void {
-    const run = this.sup.get(runId);
+    const run = this.findRun(runId);
     if (!run) return;
     const project = this.registry.get(run.projectId);
     post({
+      hasResult: !!project && !!resultPacketOf(project.repoPath, run),
       type: 'init',
       run,
       events: project ? readTranscript(project.repoPath, runId) : [],
