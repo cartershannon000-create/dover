@@ -42,7 +42,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 **As built:** the daemon (D25) already relays changes between windows. This adds the rest: `watchFile` in `src/core/fsutil.ts` (debounced folder watch plus a 5 s poll) runs in the daemon for `projects.json` and `todos.json`, and announces real changes to every window. Both stores compare an mtime+size stamp, so announced and own writes don't echo. A file that doesn't parse mid-edit is ignored instead of read as empty. Windows also re-check both files every 30 s in case they lose the daemon. `state.json` is the daemon's alone now, so it isn't watched. Tests: `test/watch.test.ts`.
 
-## WP-03 Codex adapter: verify item events (M2) · Ready
+## WP-03 Codex adapter: verify item events (M2) · Blocked (owner): Codex sign-in expired; run `codex logout` then `codex login`
 
 **Why:** the Codex adapter was written from the documentation. Its event parsing hasn't been checked against real `codex exec --json` output (README, M0 matrix).
 
@@ -53,7 +53,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 **Done when:** fixture-driven parser tests pass; the capability matrix in `docs/m0-capability-matrix.md` is updated; and a real Codex task runs to idle from the Meta-Harness tab (note the result in your final message).
 
-## WP-04 Shared adapter contract tests (M2) · Needs WP-03 · Ready after WP-03
+## WP-04 Shared adapter contract tests (M2) · Done
 
 **Build:**
 - One test suite that any adapter runs against its recorded fixtures.
@@ -61,6 +61,15 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - Wire Claude and Codex into it.
 
 **Done when:** adding an adapter means adding fixtures plus one line in the suite.
+
+**As built:** `test/adapterContract.test.ts`. Each adapter is one entry: its parser, the fixtures of normal turns and error turns, and the adapter itself.
+- **Every turn:** a session event comes before `turn_end`; `turn_end` comes last, once; every `tool_call` has a later `tool_result` and the other way round.
+- **Normal turns:** usage is reported, and the turn ends `done` with no error.
+- **Error turns:** an error message appears and the turn ends `error`.
+- **All lines:** lines the parser doesn't know stay `raw`.
+- **Resume:** it passes the session id, keeps the cwd, and sends the prompt on stdin.
+
+To check arguments without starting a CLI, the adapters now expose `startSpec` and `resumeSpec`. New fixture: `claude-model-error.jsonl`, a real Claude error turn (unknown model), with the init line cut down to the fields the parser reads. Codex is wired in with its recorded error turn. Its tool turns get added when WP-03 can record them: on 2026-12-08, `codex exec` still failed with "refresh token was already used", even though `codex login status` said it was signed in.
 
 ## WP-05 Cursor Agent adapter (M2) · Blocked (owner): install `cursor-agent` and sign in
 

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { HarnessEventBody } from '../core/types';
-import { LineParser, resolveBinary, runCapture, runProcess, writeTempFile } from './process';
+import { LineParser, ProcessSpec, resolveBinary, runCapture, runProcess, writeTempFile } from './process';
 import { AdapterSettings, AgentAdapter, AgentRun, DetectResult, StartOpts } from './types';
 
 const MAX_TOOL_OUTPUT = 4000;
@@ -113,27 +113,29 @@ export class ClaudeAdapter implements AgentAdapter {
     return a;
   }
 
-  start(opts: StartOpts): AgentRun {
-    // Pre-assign the session id so a crash before 'init' can still be resumed (M0 finding).
+  /** The process for a first turn. Pre-assigns the session id so a crash before 'init' can still be resumed (M0 finding). */
+  startSpec(opts: StartOpts): ProcessSpec {
     const sessionId = randomUUID();
-    return runProcess(
-      {
-        cmd: this.bin(),
-        args: [...this.args(opts), '--session-id', sessionId],
-        cwd: opts.cwd,
-        stdinText: opts.prompt,
-        useWsl: this.settings().useWsl,
-        preamble: [{ t: 'session', sessionId, model: opts.model }],
-      },
-      new ClaudeParser(),
-    );
+    return {
+      cmd: this.bin(),
+      args: [...this.args(opts), '--session-id', sessionId],
+      cwd: opts.cwd,
+      stdinText: opts.prompt,
+      useWsl: this.settings().useWsl,
+      preamble: [{ t: 'session', sessionId, model: opts.model }],
+    };
+  }
+
+  resumeSpec(sessionId: string, opts: StartOpts): ProcessSpec {
+    return { cmd: this.bin(), args: [...this.args(opts), '--resume', sessionId], cwd: opts.cwd, stdinText: opts.prompt, useWsl: this.settings().useWsl };
+  }
+
+  start(opts: StartOpts): AgentRun {
+    return runProcess(this.startSpec(opts), new ClaudeParser());
   }
 
   resume(sessionId: string, opts: StartOpts): AgentRun {
-    return runProcess(
-      { cmd: this.bin(), args: [...this.args(opts), '--resume', sessionId], cwd: opts.cwd, stdinText: opts.prompt, useWsl: this.settings().useWsl },
-      new ClaudeParser(),
-    );
+    return runProcess(this.resumeSpec(sessionId, opts), new ClaudeParser());
   }
 
   async terminalCommand(sessionId: string) {

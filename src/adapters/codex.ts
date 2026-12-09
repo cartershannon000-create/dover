@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { HarnessEventBody } from '../core/types';
-import { LineParser, resolveBinary, runCapture, runProcess } from './process';
+import { LineParser, ProcessSpec, resolveBinary, runCapture, runProcess } from './process';
 import { AdapterSettings, AgentAdapter, AgentRun, DetectResult, StartOpts } from './types';
 
 const MAX_TOOL_OUTPUT = 4000;
@@ -171,24 +171,20 @@ export class CodexAdapter implements AgentAdapter {
     return opts.systemAppend ? `<harness-context>\n${opts.systemAppend}\n</harness-context>\n\n${opts.prompt}` : opts.prompt;
   }
 
+  startSpec(opts: StartOpts): ProcessSpec {
+    return { cmd: this.bin(), args: ['exec', '--json', ...this.configArgs(opts), '-'], cwd: opts.cwd, stdinText: this.prompt(opts), useWsl: this.settings().useWsl };
+  }
+
+  resumeSpec(sessionId: string, opts: StartOpts): ProcessSpec {
+    return { cmd: this.bin(), args: ['exec', 'resume', sessionId, '--json', ...this.configArgs(opts), '-'], cwd: opts.cwd, stdinText: this.prompt(opts), useWsl: this.settings().useWsl };
+  }
+
   start(opts: StartOpts): AgentRun {
-    return runProcess(
-      { cmd: this.bin(), args: ['exec', '--json', ...this.configArgs(opts), '-'], cwd: opts.cwd, stdinText: this.prompt(opts), useWsl: this.settings().useWsl },
-      new CodexParser(),
-    );
+    return runProcess(this.startSpec(opts), new CodexParser());
   }
 
   resume(sessionId: string, opts: StartOpts): AgentRun {
-    return runProcess(
-      {
-        cmd: this.bin(),
-        args: ['exec', 'resume', sessionId, '--json', ...this.configArgs(opts), '-'],
-        cwd: opts.cwd,
-        stdinText: this.prompt(opts),
-        useWsl: this.settings().useWsl,
-      },
-      new CodexParser(),
-    );
+    return runProcess(this.resumeSpec(sessionId, opts), new CodexParser());
   }
 
   async terminalCommand(sessionId: string) {
