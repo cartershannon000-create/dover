@@ -32,6 +32,11 @@ export interface StartOpts {
   permissionProfile: PermissionProfile;
   /** Network access for the sandbox (needed to push in PR finish mode). */
   network?: boolean;
+  /**
+   * Ask the user before tools run (profile "ask", spec §4.6): the CLI calls this MCP tool for each
+   * permission prompt. `configFile` declares the server; `tool` is the full tool name.
+   */
+  approvals?: { configFile: string; tool: string };
   /** Only the Meta-Harness MCP tools, no built-in ones (the Chief of Staff, spec §4.7). */
   mcpOnly?: boolean;
   /** The MCP server as a stdio command, for CLIs configured that way (Codex). */

@@ -1,6 +1,6 @@
 import { randomBytes } from 'crypto';
 import * as vscode from 'vscode';
-import { AgentKind, FinishMode, Project, RunRecord } from '../core/types';
+import { AgentKind, FinishMode, PermissionProfile, Project, RunRecord } from '../core/types';
 import type { RunCommand } from './chatPanel';
 import type { StateHub } from './hub';
 
@@ -57,6 +57,8 @@ export type WorkspaceRequest =
   /** Show the project's overview (summary, notes, open tasks) in the Chat area. */
   | { action: 'openProject'; projectId: string }
   | { action: 'openCos' }
+  /** auto: agents run freely in their worktree; ask: each tool use waits for your OK (spec §4.6). */
+  | { action: 'setPermission'; projectId: string; profile: PermissionProfile }
   | { action: 'runCommand'; command: RunCommand; runId: string }
   | { action: 'openContext'; projectId: string }
   | { action: 'stopAll' }

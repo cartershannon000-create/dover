@@ -1,7 +1,7 @@
 import type { CosState } from '../core/cos';
 import { EventEmitter } from 'events';
 import * as net from 'net';
-import type { CreateRunInput, FinishCheck, Supervisor } from '../core/supervisor';
+import type { ApprovalDecision, CreateRunInput, FinishCheck, Supervisor } from '../core/supervisor';
 import type { BranchSummary, PrInfo } from '../core/finish';
 import { ACTIVE_STATUSES, RunRecord } from '../core/types';
 import { ClientMessage, DaemonMessage, DaemonSettings, HelloReply, PROTOCOL, SharedFile, SupervisorMethod, onLines, sendLine } from './protocol';
@@ -79,6 +79,7 @@ export class RemoteSupervisor extends EventEmitter {
   setPaused = (paused: boolean) => this.call('setPaused', paused);
   enterInteractive = (runId: string) => this.call('enterInteractive', runId) as Promise<Ret<'enterInteractive'>>;
   exitInteractive = (runId: string) => this.call('exitInteractive', runId);
+  answerApproval = (runId: string, id: string, decision: ApprovalDecision, message?: string) => this.call('answerApproval', runId, id, decision, message);
 
   /** The Chief of Staff (spec §4.7). Each returns its state, events included. */
   cos = (action: 'send' | 'interrupt' | 'state' | 'newSession', text?: string) => this.request({ op: 'cos', action, text }) as Promise<CosState>;

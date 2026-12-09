@@ -34,6 +34,8 @@ export type FromWebview =
   /** Docked: show the Chief of Staff's conversation. */
   | { type: 'showCos' }
   | { type: 'cosAction'; action: 'interrupt' | 'newSession' }
+  /** The Approval Drawer's answer to a permission prompt (spec §4.6). */
+  | { type: 'approve'; id: string; decision: 'once' | 'session' | 'deny'; message?: string }
   /** Open a run in its own editor tab (dispatch cards). */
   | { type: 'popOutRun'; runId: string }
   | { type: 'send'; text: string }
@@ -58,7 +60,7 @@ export interface RunChoice {
 
 /** Messages the extension sends to the webview. */
 export type ToWebview =
-  | { type: 'init'; run: RunRecord; events: HarnessEvent[]; projectName: string; agentLabel: string; readOnly: boolean; hasResult?: boolean }
+  | { type: 'init'; run: RunRecord; events: HarnessEvent[]; projectName: string; agentLabel: string; readOnly: boolean; hasResult?: boolean; approvalsInCli?: boolean }
   | { type: 'empty' }
   | { type: 'project'; info: ProjectOverview }
   | { type: 'choices'; runs: RunChoice[]; projects: { id: string; name: string }[] }
@@ -377,6 +379,9 @@ export class ChatPanels implements vscode.WebviewViewProvider {
         return;
       case 'openFile':
         return this.openFile(runId, msg.which);
+      case 'approve':
+        await this.sup.answerApproval(runId, msg.id, msg.decision, msg.message);
+        return;
     }
   }
 
@@ -437,6 +442,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
     const project = this.registry.get(run.projectId);
     post({
       hasResult: !!project && !!resultPacketOf(project.repoPath, run),
+      approvalsInCli: project?.permissionProfile === 'ask' && !this.adapters[run.agent]?.capabilities.permissionRouting,
       type: 'init',
       run,
       events: project ? readTranscript(project.repoPath, runId) : [],

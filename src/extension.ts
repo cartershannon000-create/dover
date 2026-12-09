@@ -380,6 +380,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         return (await addProject(expandHomePath(r.folder), r.agent, r.finishMode))?.id;
       case 'removeProject':
         return vscode.commands.executeCommand('metaharness.removeProject', r.projectId);
+      case 'setPermission':
+        registry.update(r.projectId, { permissionProfile: r.profile });
+        return;
       case 'newRun': {
         // The page opens the new task itself (in its own Chat pane, or via openRun from the side bar).
         const run = await sup.createRun({ projectId: r.projectId, agent: r.agent, title: r.title, prompt: r.prompt, model: r.model || undefined });

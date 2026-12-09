@@ -46,7 +46,13 @@ export interface SupervisorDeps {
   log?: (msg: string) => void;
   /** GitHub CLI runner for PR finish (§4.9); defaults to the real `gh`. */
   gh?: GhRunner;
+  /** For "ask" projects: an MCP config whose server routes this run's permission prompts here (§4.6). */
+  approvalConfig?: (runId: string) => { configFile: string; tool: string } | undefined;
 }
+
+export type ApprovalDecision = 'once' | 'session' | 'deny';
+/** What the CLI's permission-prompt tool answers (Claude Code's contract). */
+export type ApprovalAnswer = { behavior: 'allow'; updatedInput: unknown } | { behavior: 'deny'; message: string };
 
 /** What the Finish button found (§4.9); the UI decides what to offer from it. */
 export interface FinishCheck {
@@ -102,6 +108,10 @@ export class Supervisor extends EventEmitter {
   /** Runs with a finish action (merge, discard, PR check) in progress. */
   private busy = new Set<string>();
   private prTimer: NodeJS.Timeout | undefined;
+  /** Permission prompts waiting for the user, by approval id. */
+  private approvals = new Map<string, { runId: string; input: unknown; resolve: (a: ApprovalAnswer) => void }>();
+  /** Tools the user allowed for the rest of a run ("Allow for session"). */
+  private allowedForRun = new Map<string, Set<string>>();
 
   constructor(private readonly deps: SupervisorDeps, readonly readOnly = false) {
     super();
@@ -561,6 +571,54 @@ export class Supervisor extends EventEmitter {
     if (!paused) this.pump();
   }
 
+  // ---------------------------------------------------------------- approvals (§4.6)
+
+  /**
+   * A permission prompt from a running agent (profile "ask"). Resolves when the user answers in
+   * the Approval Drawer, or with a denial if the run stops first.
+   */
+  requestApproval(runId: string, tool: string, input: unknown): Promise<ApprovalAnswer> {
+    const run = this.get(runId);
+    if (!run || !this.live.has(runId)) return Promise.resolve({ behavior: 'deny', message: 'This run is not active in Meta-Harness.' });
+    if (this.allowedForRun.get(runId)?.has(tool)) return Promise.resolve({ behavior: 'allow', updatedInput: input });
+    const id = randomUUID();
+    return new Promise((resolve) => {
+      this.approvals.set(id, { runId, input, resolve });
+      this.deps.state.patch(runId, { status: 'awaiting_approval', pendingApproval: { id, tool, input, at: nowIso() } });
+      this.record(runId, { t: 'approval_request', id, tool, detail: approvalDetail(tool, input) });
+      this.deps.audit.write('approval_request', { runId, tool });
+    });
+  }
+
+  /** The user's answer in the Approval Drawer. */
+  answerApproval(runId: string, id: string, decision: ApprovalDecision, message?: string): void {
+    const pending = this.approvals.get(id);
+    if (!pending || pending.runId !== runId) throw new Error('That request is no longer waiting for an answer.');
+    this.approvals.delete(id);
+    const run = this.get(runId);
+    const tool = run?.pendingApproval?.tool ?? 'the tool';
+    if (decision === 'session') {
+      const set = this.allowedForRun.get(runId) ?? new Set<string>();
+      set.add(tool);
+      this.allowedForRun.set(runId, set);
+    }
+    const why = message?.trim() || 'The user declined this. Ask what they want instead, or try another way.';
+    pending.resolve(decision === 'deny' ? { behavior: 'deny', message: why } : { behavior: 'allow', updatedInput: pending.input });
+    this.deps.state.patch(runId, { status: 'running', pendingApproval: undefined });
+    const said = decision === 'once' ? `Allowed ${tool} once.` : decision === 'session' ? `Allowed ${tool} for the rest of this task.` : `Denied ${tool}${message?.trim() ? `: ${message.trim()}` : '.'}`;
+    this.record(runId, { t: 'text', role: 'system', text: said });
+    this.deps.audit.write('approval', { runId, tool, decision });
+  }
+
+  private dropApprovals(runId: string, reason: string): void {
+    for (const [id, p] of this.approvals) {
+      if (p.runId !== runId) continue;
+      this.approvals.delete(id);
+      p.resolve({ behavior: 'deny', message: reason });
+    }
+    if (this.get(runId)?.pendingApproval) this.deps.state.patch(runId, { pendingApproval: undefined });
+  }
+
   /** Switch to raw terminal mode (D18). Only between turns, and only once a session exists. */
   async enterInteractive(runId: string): Promise<{ cmd: string; args: string[]; cwd: string }> {
     this.assertOwner();
@@ -665,6 +723,7 @@ export class Supervisor extends EventEmitter {
       systemAppend: run.firstTurn ? this.buildHandoff(project, run) : undefined,
     };
     const adapter = this.deps.adapters[run.agent];
+    if (project.permissionProfile === 'ask' && adapter.capabilities.permissionRouting) opts.approvals = this.deps.approvalConfig?.(run.runId);
     this.deps.state.patch(run.runId, { status: 'starting', pendingPrompt: undefined, inFlightPrompt: prompt, firstTurn: false });
     let agentRun: AgentRun;
     try {
@@ -708,7 +767,7 @@ export class Supervisor extends EventEmitter {
           case 'raw':
             break;
           default:
-            if (run.status === 'starting' || run.status === 'awaiting_approval') this.deps.state.patch(runId, { status: 'running' });
+            if (run.status === 'starting' || (run.status === 'awaiting_approval' && !run.pendingApproval)) this.deps.state.patch(runId, { status: 'running' });
         }
       }
     } catch (err) {
@@ -716,6 +775,7 @@ export class Supervisor extends EventEmitter {
       endReason = 'error';
     }
     this.live.delete(runId);
+    this.dropApprovals(runId, 'The run stopped.');
     if (this.shuttingDown) return; // leave status as-is so recoverOnActivation resumes it
 
     const stopMode = this.userStopped.get(runId);
@@ -836,4 +896,11 @@ function recentResults(repo: string, n: number): string[] {
     .reverse()
     .slice(0, n)
     .map((f) => fs.readFileSync(path.join(dir, f), 'utf8').trim().slice(0, 1500));
+}
+
+/** One line saying what a tool wants to do, for the transcript. */
+export function approvalDetail(tool: string, input: unknown): string {
+  const o = (input ?? {}) as Record<string, unknown>;
+  const v = o.command ?? o.file_path ?? o.notebook_path ?? o.path ?? o.url ?? o.pattern;
+  return typeof v === 'string' ? `${tool}: ${v.slice(0, 200)}` : tool;
 }

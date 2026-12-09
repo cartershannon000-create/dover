@@ -70,6 +70,19 @@ export class McpServer {
   }
 
   /**
+   * An MCP config for one project run in an "ask" project (spec §4.6): its server is this run's
+   * own endpoint, which offers only the `approve` tool, so a project agent never sees the CoS tools.
+   */
+  writeRunConfig(runId: string): { configFile: string; tool: string } {
+    const file = path.join(this.deps.paths.tmpDir, 'approvals', `${runId}.json`);
+    ensureDir(path.dirname(file));
+    const url = `http://127.0.0.1:${this.port}/mcp/run/${encodeURIComponent(runId)}`;
+    const config = { mcpServers: { metaharness: { type: 'http', url, headers: { Authorization: `Bearer ${this.token}` } } } };
+    fs.writeFileSync(file, JSON.stringify(config, null, 2) + '\n', { mode: 0o600 });
+    return { configFile: file, tool: 'mcp__metaharness__approve' };
+  }
+
+  /**
    * Write the connection details for the CoS: an MCP config that Claude Code reads with
    * --mcp-config, readable only by this user (it carries the token).
    */
@@ -109,7 +122,9 @@ export class McpServer {
     }
     const batch = Array.isArray(body);
     const msgs = (batch ? body : [body]) as Json[];
-    const replies = (await Promise.all(msgs.map((m) => this.rpc(m)))).filter((r): r is Json => r !== undefined);
+    const runId = /^\/mcp\/run\/([^/?]+)/.exec(req.url)?.[1];
+    const tools = runId ? [this.approveTool(decodeURIComponent(runId))] : this.tools;
+    const replies = (await Promise.all(msgs.map((m) => this.rpc(m, tools)))).filter((r): r is Json => r !== undefined);
     const headers: Record<string, string> = {};
     if (msgs.some((m) => m.method === 'initialize')) headers['Mcp-Session-Id'] = randomUUID();
     if (!replies.length) return send(202, undefined, headers);
@@ -117,7 +132,7 @@ export class McpServer {
   }
 
   /** One JSON-RPC message; undefined for notifications. */
-  private async rpc(m: Json): Promise<Json | undefined> {
+  private async rpc(m: Json, tools: Tool[]): Promise<Json | undefined> {
     const id = m.id as string | number | undefined;
     const reply = (result: unknown) => ({ jsonrpc: '2.0', id, result });
     const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -137,9 +152,9 @@ export class McpServer {
       case 'ping':
         return reply({});
       case 'tools/list':
-        return reply({ tools: this.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
+        return reply({ tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) });
       case 'tools/call': {
-        const tool = this.tools.find((t) => t.name === params.name);
+        const tool = tools.find((t) => t.name === params.name);
         if (!tool) return fail(-32602, `Unknown tool ${String(params.name)}`);
         try {
           const value = await tool.run((params.arguments ?? {}) as Json);
@@ -196,6 +211,16 @@ export class McpServer {
       const result = findPacket(project.repoPath, packetId, 'result');
       return !(result && parseFrontmatter(fs.readFileSync(result, 'utf8')).status === 'done');
     });
+  }
+
+  /** The permission-prompt tool for one run: waits for the user's answer in the Approval Drawer. */
+  private approveTool(runId: string): Tool {
+    return {
+      name: 'approve',
+      description: 'Ask the user whether a tool may run.',
+      inputSchema: { type: 'object', properties: { tool_name: str, input: { type: 'object' }, tool_use_id: str }, required: ['tool_name'] },
+      run: async (a) => this.deps.sup.requestApproval(runId, String(a.tool_name ?? 'tool'), a.input ?? {}),
+    };
   }
 
   private defineTools(): Tool[] {

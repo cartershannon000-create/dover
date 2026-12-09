@@ -32,7 +32,7 @@ type ToolResult = Extract<HarnessEvent, { t: 'tool_result' }>;
 export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; savedRunId?: string; onRunChange?: (runId?: string) => void }) {
   const [run, setRun] = useState<RunRecord>();
   const [events, setEvents] = useState<HarnessEvent[]>([]);
-  const [meta, setMeta] = useState({ projectName: '', agentLabel: '', readOnly: false, hasResult: false });
+  const [meta, setMeta] = useState({ projectName: '', agentLabel: '', readOnly: false, hasResult: false, approvalsInCli: false });
   const [draft, setDraft] = useState('');
   const [showDebug, setShowDebug] = useState(false);
   const [banner, setBanner] = useState<string>();
@@ -66,7 +66,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         stick.current = true;
         setRun(m.run);
         setEvents(m.events);
-        setMeta({ projectName: m.projectName, agentLabel: m.agentLabel, readOnly: m.readOnly, hasResult: !!m.hasResult });
+        setMeta({ projectName: m.projectName, agentLabel: m.agentLabel, readOnly: m.readOnly, hasResult: !!m.hasResult, approvalsInCli: !!m.approvalsInCli });
         onRunChange?.(m.run.runId);
       } else if (m.type === 'event') {
         setEvents((prev) => (prev.some((p) => p.seq === m.ev.seq) ? prev : [...prev, m.ev]));
@@ -181,6 +181,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
           </label>
         </div>
         {meta.readOnly && <div className="notice info">Connecting to the Meta-Harness background process…</div>}
+        {meta.approvalsInCli && !finished && <div className="notice info">This project asks before tools run, but {meta.agentLabel} can't send its questions here. Answer them in its Terminal.</div>}
         {banner && (
           <div className="notice error" role="alert" onClick={() => setBanner(undefined)}>
             {banner}
@@ -193,7 +194,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         {events.map((e) => (
           <EventView key={e.seq} ev={e} results={results} showDebug={showDebug} />
         ))}
-        {active && (
+        {active && !run.pendingApproval && (
           <div className="working">
             <span className="dot live" aria-hidden="true" /> Working…
           </div>
@@ -201,6 +202,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         </div>
       </main>
 
+      {run.pendingApproval && !meta.readOnly && <ApprovalDrawer key={run.pendingApproval.id} request={run.pendingApproval} />}
       {finished ? (
         <footer className="glass history-foot">
           <span className="muted">This task is finished; its conversation is kept here read-only.</span>
@@ -276,6 +278,80 @@ function Picker({ choices, projects, current, currentProject, currentCos }: { ch
         </optgroup>
       )}
     </select>
+  );
+}
+
+// ---------------------------------------------------------------- Approval Drawer (§4.6)
+
+type Approval = NonNullable<RunRecord['pendingApproval']>;
+
+/** What the tool wants to do: the command, the edit as a diff, the file it writes, or its input. */
+function ApprovalPreview({ tool, input }: { tool: string; input: Record<string, any> }) {
+  if (typeof input.command === 'string') return <pre className="ap-code">{input.command}</pre>;
+  if (typeof input.old_string === 'string' && typeof input.new_string === 'string') {
+    return (
+      <pre className="ap-code ap-diff">
+        {input.old_string.split('\n').map((l: string, i: number) => (
+          <span key={`o${i}`} className="del">
+            - {l}
+            {'\n'}
+          </span>
+        ))}
+        {input.new_string.split('\n').map((l: string, i: number) => (
+          <span key={`n${i}`} className="add">
+            + {l}
+            {'\n'}
+          </span>
+        ))}
+      </pre>
+    );
+  }
+  if (typeof input.content === 'string') {
+    const lines = input.content.split('\n');
+    return <pre className="ap-code">{lines.slice(0, 40).join('\n') + (lines.length > 40 ? `\n… ${lines.length - 40} more lines` : '')}</pre>;
+  }
+  const rest = Object.keys(input).length ? JSON.stringify(input, null, 2) : `${tool} (no input)`;
+  return <pre className="ap-code">{rest.slice(0, 3000)}</pre>;
+}
+
+function ApprovalDrawer({ request }: { request: Approval }) {
+  const [denying, setDenying] = useState(false);
+  const [why, setWhy] = useState('');
+  const input = (request.input ?? {}) as Record<string, any>;
+  const target = input.file_path ?? input.notebook_path ?? input.path ?? input.url;
+  const answer = (decision: 'once' | 'session' | 'deny', message?: string) => ch.post({ type: 'approve', id: request.id, decision, message });
+  return (
+    <section className="approval glass" role="alertdialog" aria-label={`The agent wants to use ${request.tool}`}>
+      <div className="ap-head">
+        <span className="ap-badge">Needs your OK</span>
+        <strong>{request.tool}</strong>
+        {target && <code className="ap-target">{String(target)}</code>}
+      </div>
+      <ApprovalPreview tool={request.tool} input={input} />
+      {denying ? (
+        <div className="ap-deny">
+          <input autoFocus value={why} placeholder="Tell the agent why, or what to do instead (optional)" onChange={(e) => setWhy(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && answer('deny', why)} />
+          <button className="quiet" onClick={() => setDenying(false)}>
+            Back
+          </button>
+          <button className="danger-btn" onClick={() => answer('deny', why)}>
+            Deny
+          </button>
+        </div>
+      ) : (
+        <div className="ap-actions">
+          <button className="primary" onClick={() => answer('once')}>
+            Allow once
+          </button>
+          <button onClick={() => answer('session')} title={`Allow ${request.tool} for the rest of this task without asking`}>
+            Allow for this task
+          </button>
+          <button className="quiet" onClick={() => setDenying(true)}>
+            Deny…
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 

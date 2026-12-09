@@ -63,6 +63,7 @@ export const METHODS = [
   'checkPr',
   'stopAll',
   'setPaused',
+  'answerApproval',
   'enterInteractive',
   'exitInteractive',
 ] as const;

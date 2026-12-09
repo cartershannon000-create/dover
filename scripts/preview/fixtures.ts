@@ -124,6 +124,25 @@ const PROJECT_CHOICES = [
 
 const choices: ToWebview = { type: 'choices', runs: CHOICES, projects: PROJECT_CHOICES };
 const runChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[0], events: EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false }];
+const approvalChat: ToWebview[] = [
+  choices,
+  {
+    type: 'init',
+    run: {
+      ...API_RUNS[0],
+      status: 'awaiting_approval',
+      pendingApproval: { id: 'ap1', tool: 'Edit', at: iso(-1 * MIN), input: { file_path: 'src/auth/refresh.ts', old_string: 'const token = await fetchToken();', new_string: 'const token = await (inflight ??= fetchToken().finally(() => (inflight = undefined)));' } },
+    },
+    events: EVENTS,
+    projectName: 'api-core',
+    agentLabel: 'Claude Code',
+    readOnly: false,
+  },
+];
+const approvalBashChat: ToWebview[] = [
+  choices,
+  { type: 'init', run: { ...API_RUNS[0], status: 'awaiting_approval', pendingApproval: { id: 'ap2', tool: 'Bash', at: iso(-1 * MIN), input: { command: 'npm test -- auth', description: 'Run the auth tests' } } }, events: EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false },
+];
 const finishedChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[3], events: EVENTS.slice(0, 8), projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false, hasResult: true }];
 
 const cosEv = (seq: number, body: HarnessEventBody): HarnessEvent => ({ ...body, seq, ts: iso(-20 * MIN + seq * 15_000) }) as HarnessEvent;
@@ -223,6 +242,8 @@ export const SCENARIOS: Scenario[] = [
   { ...tab('tab-project-tall', 1100, [choices, { type: 'project', info: OVERVIEW }]), height: 1500 },
   { name: 'sidebar-workspace', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE) },
   { name: 'sidebar-chat', page: 'chat', surface: 'docked', width: 340, height: 900, chat: runChat },
+  { name: 'sidebar-chat-approval', page: 'chat', surface: 'docked', width: 340, height: 900, chat: approvalChat },
+  { name: 'sidebar-chat-approval-bash', page: 'chat', surface: 'docked', width: 340, height: 900, chat: approvalBashChat },
   { name: 'sidebar-chat-finished', page: 'chat', surface: 'docked', width: 340, height: 900, chat: finishedChat },
   { name: 'sidebar-reminders', page: 'reminders', surface: 'view', width: 340, height: 900, reminders: rem(REMINDERS) },
   { name: 'empty-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE) },

@@ -210,6 +210,7 @@ running ⇄ interactive (terminal mode, §4.5)
 - **Profile `ask` (per project):**
   - For adapters that can route approvals (Claude Code), each prompt appears in the Approval Drawer and the tree shows `!`. The drawer shows the tool, its arguments or a diff preview, and **Allow once / Allow for session / Deny with message**.
   - For adapters that can't route, `ask` falls back to that CLI's own allowlist config, and the project shows a note that approvals happen inside the CLI.
+- *As built (WP-12):* Claude Code's `--permission-prompt-tool` points at a per-run MCP endpoint (`/mcp/run/<runId>`) that offers only `approve`, so project agents can't reach the CoS tools. "Allow for session" is labelled **Allow for this task**: it lasts for the run. The toggle is **Ask before tools run** in the project's ⋯ menu.
 - **Hard rule (D6), independent of profile:** the Supervisor refuses any project run whose cwd isn't a harness-created worktree. Note: in `auto` mode this is enforced when work is dispatched, **not** by an OS sandbox (Risk R3).
 
 ### 4.7 Chief of Staff (D2, D11)

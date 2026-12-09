@@ -142,7 +142,7 @@ Its runs have `source: chat`. The Chat view (`CosView`) renders tool calls as pl
 
 **As built:** `src/core/history.ts` lists finished runs from the run state *and* the session folders on disk, so tasks the state has forgotten still appear. History is a section of the project overview in Chat (⋯ → Overview and history), replacing "Recent results": each entry shows outcome, date and the result summary. A finished task opens read-only, and its footer links the result packet and the raw `transcript.jsonl`. Test: `test/history.test.ts`.
 
-## WP-12 Approval Drawer for the `ask` profile (M1 remainder) · Needs WP-07
+## WP-12 Approval Drawer for the `ask` profile (M1 remainder) · Done
 
 **Spec:** §4.6.
 
@@ -154,6 +154,14 @@ Its runs have `source: chat`. The Chat view (`CosView`) renders tool calls as pl
 - Add a per-project setting to switch between `auto` and `ask` in the project's ⋯ menu.
 
 **Done when:** in an `ask` project, a file write waits for Allow; Deny sends the message back to the agent.
+
+**As built:** an `ask` project's Claude runs get `--permission-mode default --mcp-config <run config> --permission-prompt-tool mcp__metaharness__approve`. The config points at `/mcp/run/<runId>` on the background process's MCP server. That endpoint lists only `approve`, so a project agent never sees the Chief of Staff tools. Config files are written with mode 0600 under the temp folder.
+- `Supervisor.requestApproval` holds the tool call. It sets the run to `awaiting_approval` with `pendingApproval`, and records an `approval_request` event.
+- `answerApproval` answers in Claude's contract: `{behavior:'allow', updatedInput}` or `{behavior:'deny', message}`.
+- **Allow for this task** lets that tool through for the rest of the run.
+- A run that stops denies anything still waiting.
+
+The drawer sits above the composer. It previews edits as a diff, writes as content, and commands as text. Codex and other CLIs that can't route approvals show "Answer them in its Terminal". The project ⋯ menu has **Ask before tools run** (a checkbox), and the project line shows "Asks first". Verified with the real Claude CLI (Haiku): a Write waited, Allow once created the file, and Deny "No shell commands today." came back to the agent as the tool result. Read-only commands such as `date` don't ask, because that is Claude's own default mode. Tests: `test/approvals.test.ts`.
 
 ## WP-13 Start to-dos through the Chief of Staff (M6) · Needs WP-08
 

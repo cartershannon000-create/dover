@@ -88,6 +88,16 @@ footer button { padding: 7px 18px; }
 .md-table table { border-collapse: collapse; font-size: 12.5px; }
 .md-table th, .md-table td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .md-table th { font-weight: 600; color: var(--lichen); font-size: 11.5px; }
+.approval { flex: none; margin: 0 0 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(160, 130, 58, 0.45); background: rgba(255, 251, 240, 0.92); display: flex; flex-direction: column; gap: 8px; max-height: 45%; overflow: auto; }
+.ap-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ap-badge { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--waiting); }
+.ap-target { font-size: 11.5px; overflow-wrap: anywhere; }
+.ap-code { margin: 0; font-size: 11.5px; max-height: 220px; overflow: auto; white-space: pre-wrap; }
+.ap-diff .del { color: var(--fault); }
+.ap-diff .add { color: var(--fern); }
+.ap-actions, .ap-deny { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ap-deny input { flex: 1 1 180px; min-width: 0; }
+.danger-btn { background: var(--fault); border-color: var(--fault); color: #fff; }
 .cos-intro { margin: 8px 4px; font-size: 13px; line-height: 1.55; }
 .cos-intro p { margin: 0 0 8px; }
 .cos-step { font-size: 12.5px; color: var(--lichen); margin: 2px 0; padding: 2px 4px; }

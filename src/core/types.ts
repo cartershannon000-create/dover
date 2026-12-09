@@ -81,6 +81,8 @@ export interface RunRecord {
   worktreeRemoved?: boolean;
   /** Why cleanup was skipped or partial, e.g. uncommitted changes kept the worktree. */
   cleanupNote?: string;
+  /** A tool use waiting for the user's answer (the Approval Drawer, spec §4.6). */
+  pendingApproval?: { id: string; tool: string; input: unknown; at: string };
   createdAt: string;
   updatedAt: string;
 }

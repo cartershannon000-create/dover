@@ -43,7 +43,9 @@ async function main(): Promise<void> {
   const todos = new TodoStore(paths);
   const schedules = new ScheduleStore(paths);
   const adapters = createAdapters((kind) => settings.agents[kind] ?? {});
-  const sup = new Supervisor({ paths, registry, state, audit: new AuditLog(paths), adapters, settings: () => settings, log });
+  // Set once the MCP server is up; "ask" projects route permission prompts through it (§4.6).
+  let mcpForApprovals: McpServer | undefined;
+  const sup = new Supervisor({ paths, registry, state, audit: new AuditLog(paths), adapters, settings: () => settings, log, approvalConfig: (runId) => mcpForApprovals?.writeRunConfig(runId) });
 
   // Session summaries (spec §4.11): one at a time, outside the agent cap.
   const SMALL_MODEL: Partial<Record<AgentKind, string>> = { claude: 'haiku' };
@@ -114,6 +116,7 @@ async function main(): Promise<void> {
   try {
     await mcp.listen();
     mcpConfig = mcp.writeConfig();
+    mcpForApprovals = mcp;
     log(`MCP server for the Chief of Staff on ${mcp.url}`);
   } catch (err) {
     log(`MCP server didn't start: ${(err as Error).message}`);

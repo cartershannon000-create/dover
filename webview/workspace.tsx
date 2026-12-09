@@ -135,6 +135,7 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
           </h2>
           <div className="muted small">
             {agentLabel} · {p.finishMode === 'pr' ? 'Pull requests' : 'Review & merge here'}
+            {p.permissionProfile === 'ask' ? ' · Asks first' : ''}
           </div>
           <div className="mono path" title={p.repoPath}>
             {shortPath(p.repoPath)}
@@ -152,6 +153,15 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
                 </button>
                 <button role="menuitem" className="quiet" onClick={() => (setMenu(false), act({ action: 'openContext', projectId: p.id }))}>
                   Edit project notes (CONTEXT.md)
+                </button>
+                <button
+                  role="menuitemcheckbox"
+                  aria-checked={p.permissionProfile === 'ask'}
+                  className="quiet"
+                  title="Agents ask you before editing files or running commands; you answer in the Chat"
+                  onClick={() => (setMenu(false), act({ action: 'setPermission', projectId: p.id, profile: p.permissionProfile === 'ask' ? 'auto' : 'ask' }))}
+                >
+                  {p.permissionProfile === 'ask' ? '✓ ' : ''}Ask before tools run
                 </button>
                 <button role="menuitem" className="quiet danger" onClick={() => (setMenu(false), act({ action: 'removeProject', projectId: p.id }))}>
                   Remove from workspace
