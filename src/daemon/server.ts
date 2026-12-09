@@ -4,6 +4,7 @@ import type { ProjectRegistry } from '../core/registry';
 import type { Supervisor } from '../core/supervisor';
 import type { TodoStore } from '../core/todos';
 import { ACTIVE_STATUSES } from '../core/types';
+import type { ChiefOfStaff } from '../core/cos';
 import type { ScheduleStore } from '../core/schedules';
 import { ClientMessage, DaemonMessage, DaemonSettings, HelloReply, METHODS, PROTOCOL, SharedFile, SupervisorMethod, onLines, sendLine } from './protocol';
 
@@ -12,6 +13,7 @@ export interface DaemonServerDeps {
   registry: ProjectRegistry;
   todos: TodoStore;
   schedules?: ScheduleStore;
+  cos?: ChiefOfStaff;
   build?: string;
   log: (m: string) => void;
   /** A window sent its settings (the first hello, or a configuration change). */
@@ -53,6 +55,8 @@ export class DaemonServer {
     });
     deps.sup.on('change', () => this.scheduleRuns());
     deps.sup.on('event', (runId, ev) => this.broadcast({ event: 'harness', runId, ev }));
+    deps.cos?.on('event', (ev) => this.broadcast({ event: 'cos', ev }));
+    deps.cos?.on('state', (state) => this.broadcast({ event: 'cosState', state: { ...state, events: undefined } }));
   }
 
   async listen(socketPath: string): Promise<void> {
@@ -149,6 +153,14 @@ export class DaemonServer {
           client.focusedAt = m.focused ? Date.now() : client.focusedAt;
           if (m.focused) this.deliverReminders();
           return reply({ id: m.id, ok: true });
+        case 'cos': {
+          const cos = this.deps.cos;
+          if (!cos) throw new Error('The Chief of Staff is not available.');
+          if (m.action === 'send') cos.send(m.text ?? '');
+          else if (m.action === 'interrupt') cos.interrupt();
+          else if (m.action === 'newSession') cos.newSession();
+          return reply({ id: m.id, ok: true, value: cos.state() });
+        }
         case 'restartWhenIdle':
           this.restartPending = true;
           reply({ id: m.id, ok: true, value: { working: this.working() } });
@@ -173,7 +185,7 @@ export class DaemonServer {
 
   /** An agent is mid-turn or a terminal is open: not a moment to restart. */
   private working(): boolean {
-    return this.deps.sup.runs().some((r) => ACTIVE_STATUSES.includes(r.status) || r.status === 'interactive');
+    return this.deps.cos?.state().status === 'running' || this.deps.sup.runs().some((r) => ACTIVE_STATUSES.includes(r.status) || r.status === 'interactive');
   }
 
   private scheduleRuns(): void {

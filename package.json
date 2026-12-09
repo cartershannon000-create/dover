@@ -195,6 +195,11 @@
         "title": "Check Pull Request Now",
         "category": "Meta-Harness",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "metaharness.chiefOfStaff",
+        "title": "Chief of Staff",
+        "category": "Meta-Harness"
       }
     ],
     "menus": {
@@ -234,7 +239,7 @@
         "metaharness.cos.model": {
           "type": "string",
           "default": "",
-          "description": "Model override for the Chief of Staff (empty = CLI default)."
+          "description": "Model for the Chief of Staff. Empty: the CLI's default."
         },
         "metaharness.summarizer.agent": {
           "type": "string",

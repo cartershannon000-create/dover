@@ -4,6 +4,7 @@ import { ProjectRegistry } from '../core/registry';
 import type { RemoteSupervisor } from '../daemon/client';
 import { readTranscript } from '../core/transcript';
 import { HarnessEvent, RunRecord } from '../core/types';
+import type { CosState } from '../core/cos';
 import { historyRun, resultPacketOf } from '../core/history';
 import { repoPaths } from '../core/paths';
 import { projectOverview, type ProjectOverview } from '../core/projectInfo';
@@ -29,7 +30,12 @@ export type RunCommand =
 /** Messages the webview sends to the extension. */
 export type FromWebview =
   /** What a restored Meta-Harness tab was showing: a task, or a project overview. */
-  | { type: 'ready'; runId?: string; projectId?: string }
+  | { type: 'ready'; runId?: string; projectId?: string; cos?: boolean }
+  /** Docked: show the Chief of Staff's conversation. */
+  | { type: 'showCos' }
+  | { type: 'cosAction'; action: 'interrupt' | 'newSession' }
+  /** Open a run in its own editor tab (dispatch cards). */
+  | { type: 'popOutRun'; runId: string }
   | { type: 'send'; text: string }
   | { type: 'command'; command: RunCommand }
   /** Docked chat only: show another run, or pop the current one out into an editor tab. */
@@ -58,12 +64,30 @@ export type ToWebview =
   | { type: 'choices'; runs: RunChoice[]; projects: { id: string; name: string }[] }
   | { type: 'event'; ev: HarnessEvent }
   | { type: 'run'; run: RunRecord }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  /** The Chief of Staff: its whole conversation today, and the runs it has dispatched. */
+  | { type: 'cos'; state: CosState; agentLabel: string; runs: CosRun[]; readOnly: boolean }
+  | { type: 'cosEvent'; ev: HarnessEvent }
+  | { type: 'cosState'; state: Omit<CosState, 'events'> }
+  | { type: 'cosRuns'; runs: CosRun[] };
+
+/** What a dispatch card shows for a run. */
+export interface CosRun {
+  runId: string;
+  packetId: string;
+  title: string;
+  project: string;
+  agent: string;
+  status: RunRecord['status'];
+  outcome?: RunRecord['outcome'];
+}
 
 const CLOSED: RunRecord['status'][] = ['done', 'cancelled'];
 
 interface Surface {
   port: Port;
+  /** Showing the Chief of Staff (then runId and projectId are unset). */
+  cos?: boolean;
   runId?: string;
   /** Showing this project's overview (then runId is unset). */
   projectId?: string;
@@ -103,7 +127,10 @@ export class ChatPanels implements vscode.WebviewViewProvider {
       }
       this.postChoices();
       this.refreshProjects();
+      this.postCos({ type: 'cosRuns', runs: this.cosRuns() });
     });
+    sup.on('cos-event', (ev: HarnessEvent) => this.postCos({ type: 'cosEvent', ev }));
+    sup.on('cos-state', (state: Omit<CosState, 'events'>) => this.postCos({ type: 'cosState', state }));
     registry.on('change', () => (this.postChoices(), this.refreshProjects()));
     // After (re)connecting to the background process, reload every chat from its transcript so
     // nothing said while disconnected is missing, and the "connecting" notice clears.
@@ -168,6 +195,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
     }
     target.runId = runId;
     target.projectId = undefined;
+    target.cos = false;
     this.pushSurface(target);
     target.port.reveal?.();
     this.lastActive = target;
@@ -186,10 +214,48 @@ export class ChatPanels implements vscode.WebviewViewProvider {
     }
     target.projectId = projectId;
     target.runId = undefined;
+    target.cos = false;
     this.pushSurface(target);
     target.port.reveal?.();
     this.lastActive = target;
   }
+  /** Show the Chief of Staff in a docked chat (the one used last, or the side bar's). */
+  openCos(prefer?: 'sidebar'): void {
+    const target = prefer === 'sidebar' ? this.sidebar?.surface : this.lastActive && this.surfaces.has(this.lastActive) ? this.lastActive : [...this.surfaces].pop();
+    if (!target) {
+      this.pendingSidebarCos = true;
+      void vscode.commands.executeCommand(`${ChatPanels.viewId}.focus`);
+      return;
+    }
+    Object.assign(target, { cos: true, runId: undefined, projectId: undefined });
+    this.pushSurface(target);
+    target.port.reveal?.();
+    this.lastActive = target;
+  }
+  private pendingSidebarCos = false;
+
+  private cosRuns(): CosRun[] {
+    return this.sup
+      .runs()
+      .filter((r) => r.source === 'chat')
+      .map((r) => ({ runId: r.runId, packetId: r.packetId, title: r.title, project: this.registry.get(r.projectId)?.name ?? r.projectId, agent: r.agent, status: r.status, outcome: r.outcome }));
+  }
+
+  private postCos(msg: ToWebview): void {
+    for (const s of this.surfaces) if (s.cos) s.port.post(msg);
+  }
+
+  private async pushCos(surface: Surface): Promise<void> {
+    try {
+      const state = await this.sup.cos('state');
+      const label = this.adapters[state.agent]?.label ?? state.agent;
+      if (surface.cos) surface.port.post({ type: 'cos', state, agentLabel: label, runs: this.cosRuns(), readOnly: !this.sup.connected } satisfies ToWebview);
+      if (this.sidebar?.surface === surface) this.sidebar.view.description = 'Chief of Staff';
+    } catch (err) {
+      surface.port.post({ type: 'error', message: (err as Error).message } satisfies ToWebview);
+    }
+  }
+
   private pendingSidebarProject?: string;
   private pendingSidebarRun?: string;
 
@@ -227,6 +293,11 @@ export class ChatPanels implements vscode.WebviewViewProvider {
           if (surface.port.kind === 'sidebar' && this.pendingSidebarRun) {
             surface.runId = this.pendingSidebarRun;
             this.pendingSidebarRun = undefined;
+          } else if (surface.port.kind === 'sidebar' && this.pendingSidebarCos) {
+            surface.cos = true;
+            this.pendingSidebarCos = false;
+          } else if (msg.cos) {
+            surface.cos = true;
           } else if (surface.port.kind === 'sidebar' && this.pendingSidebarProject) {
             surface.projectId = this.pendingSidebarProject;
             this.pendingSidebarProject = undefined;
@@ -237,16 +308,26 @@ export class ChatPanels implements vscode.WebviewViewProvider {
         case 'select':
           surface.runId = msg.runId;
           surface.projectId = undefined;
+          surface.cos = false;
           return this.pushSurface(surface);
         case 'showProject':
           surface.projectId = msg.projectId;
           surface.runId = undefined;
+          surface.cos = false;
           return this.pushSurface(surface);
+        case 'showCos':
+          Object.assign(surface, { cos: true, runId: undefined, projectId: undefined });
+          return this.pushSurface(surface);
+        case 'cosAction':
+          await this.sup.cos(msg.action);
+          if (msg.action === 'newSession') await this.pushCos(surface);
+          return;
         case 'newTask': {
           if (!surface.projectId || !this.startTask) return;
           const runId = await this.startTask(surface.projectId, msg.text);
           surface.runId = runId;
           surface.projectId = undefined;
+          surface.cos = false;
           return this.pushSurface(surface);
         }
         case 'projectAction':
@@ -257,7 +338,14 @@ export class ChatPanels implements vscode.WebviewViewProvider {
         case 'popOut':
           if (surface.runId) this.popOut(surface.runId);
           return;
+        case 'popOutRun':
+          this.popOut(msg.runId);
+          return;
         default:
+          if (surface.cos && msg.type === 'send') {
+            if (msg.text.trim()) await this.sup.cos('send', msg.text.trim());
+            return;
+          }
           if (surface.runId) await this.handle(surface.runId, msg);
       }
     } catch (err) {
@@ -293,6 +381,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   }
 
   private pushSurface(surface: Surface): void {
+    if (surface.cos) return void this.pushCos(surface);
     if (surface.projectId) return void this.postProject(surface);
     const run = surface.runId ? this.findRun(surface.runId) : undefined;
     if (!run) {

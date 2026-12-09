@@ -1,3 +1,4 @@
+import type { CosState } from '../core/cos';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as net from 'net';
@@ -38,6 +39,8 @@ export interface DaemonSettings {
   maxResumeAttempts: number;
   prPollMinutes: number;
   agents: Partial<Record<AgentKind, AdapterSettings>>;
+  /** The Chief of Staff's CLI and model (D11). */
+  cos?: { agent: AgentKind; model: string };
   /** Session summaries (spec §4.11). Empty agent = the run's own agent; empty model = a small one. */
   summarizer?: { enabled: boolean; agent: AgentKind | ''; model: string };
 }
@@ -74,7 +77,9 @@ export type ClientMessage =
   /** This window gained or lost focus: reminders go to the focused window. */
   | { id: number; op: 'focus'; focused: boolean }
   /** The daemon's code was rebuilt: restart as soon as no agent is working. */
-  | { id: number; op: 'restartWhenIdle' };
+  | { id: number; op: 'restartWhenIdle' }
+  /** The Chief of Staff: send a message, stop it, read its state, or start a new conversation. */
+  | { id: number; op: 'cos'; action: 'send' | 'interrupt' | 'state' | 'newSession'; text?: string };
 
 export interface HelloReply {
   protocol: number;
@@ -92,6 +97,8 @@ export type DaemonMessage =
   | { event: 'changed'; what: SharedFile }
   /** Show this reminder now (sent to the most recently focused window only). */
   | { event: 'reminder'; todoId: string; missed: boolean }
+  | { event: 'cos'; ev: HarnessEvent }
+  | { event: 'cosState'; state: Omit<CosState, 'events'> }
   | { event: 'bye'; reason: string };
 
 /** Reads newline-delimited JSON from a socket. */

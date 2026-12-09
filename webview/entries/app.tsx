@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api, channel } from '../bridge';
-import { ChatApp, selectProject, selectRun } from '../chat';
+import { ChatApp, selectCos, selectProject, selectRun } from '../chat';
 import { mount } from '../mount';
 import { REMINDERS_CSS, RemindersApp } from '../reminders';
 import { CHAT_CSS } from '../styles';
-import { OpenProject, OpenRun, WORKSPACE_CSS, WorkspaceApp } from '../workspace';
+import { OpenCos, OpenProject, OpenRun, WORKSPACE_CSS, WorkspaceApp } from '../workspace';
 
 // A Meta-Harness tab: Workspace, Chat and Reminders side by side in one editor tab. Any number
 // of tabs can be open; each keeps its own layout and its own conversation (saved with the tab,
@@ -86,6 +86,11 @@ function App() {
     [show],
   );
 
+  const openCos = useCallback(() => {
+    selectCos();
+    show('chat');
+  }, [show]);
+
   const visible = PANES.filter((p) => layout.shown[p.id] && (!layout.max || layout.max === p.id));
   const expanded = visible.filter((p) => !layout.collapsed[p.id]);
   // One pane takes the leftover space: Chat when it's open, otherwise the last open pane.
@@ -128,6 +133,7 @@ function App() {
   return (
     <OpenRun.Provider value={openRun}>
       <OpenProject.Provider value={openProject}>
+      <OpenCos.Provider value={openCos}>
       <div className="app">
         <header className="app-bar">
           <span className="wordmark">Meta-Harness</span>
@@ -192,6 +198,7 @@ function App() {
           })}
         </div>
       </div>
+      </OpenCos.Provider>
       </OpenProject.Provider>
     </OpenRun.Provider>
   );

@@ -44,6 +44,8 @@ export interface WorkspaceSnapshot {
   readOnly: boolean;
   /** Read-only window whose owner has gone away: it can take control by reloading. */
   canTakeOver: boolean;
+  /** The Chief of Staff: whether it's answering, and how many tasks it has started that are still open. */
+  cos?: { status: 'idle' | 'running'; dispatched: number };
 }
 
 export type WorkspaceRequest =
@@ -54,6 +56,7 @@ export type WorkspaceRequest =
   | { action: 'openRun'; runId: string }
   /** Show the project's overview (summary, notes, open tasks) in the Chat area. */
   | { action: 'openProject'; projectId: string }
+  | { action: 'openCos' }
   | { action: 'runCommand'; command: RunCommand; runId: string }
   | { action: 'openContext'; projectId: string }
   | { action: 'stopAll' }

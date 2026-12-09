@@ -1,0 +1,128 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { describe, expect, it } from 'vitest';
+import type { AgentAdapter, AgentRun, StartOpts } from '../src/adapters/types';
+import { COS_INSTRUCTIONS, ChiefOfStaff } from '../src/core/cos';
+import { HarnessPaths } from '../src/core/paths';
+import type { AgentKind, HarnessEventBody } from '../src/core/types';
+import { tmpDir, waitFor } from './helpers';
+
+class Scripted implements AgentAdapter {
+  readonly kind = 'claude' as const;
+  readonly label = 'Scripted';
+  readonly capabilities = { mcp: true, permissionRouting: true, multiTurnStdin: false, resume: true, verified: true };
+  calls: { opts: StartOpts; resumed?: string }[] = [];
+  hold?: () => void;
+  answer = (n: number): HarnessEventBody[] => [{ t: 'session', sessionId: `s${n}` }, { t: 'text', role: 'assistant', text: `answer ${n}` }, { t: 'turn_end', reason: 'done' }];
+  async detect() {
+    return { installed: true };
+  }
+  private run(opts: StartOpts, resumed?: string): AgentRun {
+    this.calls.push({ opts, resumed });
+    const evs = this.answer(this.calls.length);
+    const self = this;
+    let killed = false;
+    return {
+      pid: 1,
+      kill: () => ((killed = true), self.hold?.()),
+      events: (async function* () {
+        if (self.hold !== undefined) await new Promise<void>((r) => (self.hold = r));
+        if (killed) {
+          yield { t: 'turn_end', reason: 'interrupted' } as HarnessEventBody;
+          return;
+        }
+        yield* evs;
+      })(),
+    };
+  }
+  start(opts: StartOpts) {
+    return this.run(opts);
+  }
+  resume(id: string, opts: StartOpts) {
+    return this.run(opts, id);
+  }
+  async terminalCommand() {
+    return { cmd: 'x', args: [] };
+  }
+  nativeSessionPath() {
+    return undefined;
+  }
+}
+
+function setup(mcp: string | null = '/tmp/mcp.json') {
+  const paths = new HarnessPaths(tmpDir('mh-cos-'));
+  const adapter = new Scripted();
+  let day = '2026-12-07';
+  const cos = new ChiefOfStaff({
+    paths,
+    adapters: { claude: adapter, codex: adapter } as unknown as Record<AgentKind, AgentAdapter>,
+    settings: () => ({ agent: 'claude', model: 'sonnet' }),
+    mcpConfigFile: () => mcp ?? undefined,
+    today: () => day,
+  });
+  return { paths, adapter, cos, setDay: (d: string) => (day = d) };
+}
+
+describe('Chief of Staff (WP-08)', () => {
+  it('runs in cos/ with only the MCP tools, keeps one session per day, and records the conversation', async () => {
+    const { paths, adapter, cos, setDay } = setup();
+    cos.send('Fix X in api and Y in web');
+    await waitFor(() => cos.state().status === 'idle' && adapter.calls.length === 1);
+    const first = adapter.calls[0].opts;
+    expect(first.cwd).toBe(paths.cosDir);
+    expect(first.mcpOnly).toBe(true);
+    expect(first.mcpConfigFile).toBe('/tmp/mcp.json');
+    expect(first.model).toBe('sonnet');
+    expect(first.prompt).toContain('Today is 2026-12-07.');
+    expect(first.prompt).toContain('Fix X in api and Y in web');
+    expect(cos.state().sessionId).toBe('s1');
+    expect(cos.state().events.map((e) => (e.t === 'text' ? `${e.role}:${e.text}` : e.t))).toEqual(['user:Fix X in api and Y in web', 'assistant:answer 1', 'turn_end']);
+
+    cos.send('And Z?');
+    await waitFor(() => adapter.calls.length === 2 && cos.state().status === 'idle');
+    expect(adapter.calls[1].resumed).toBe('s1'); // same day, same session
+    expect(adapter.calls[1].opts.prompt).toBe('And Z?');
+
+    // The next day: a new session, primed with yesterday's digest.
+    fs.mkdirSync(path.join(paths.cosDir, 'daily'), { recursive: true });
+    fs.writeFileSync(path.join(paths.cosDir, 'daily', '2026-12-07.md'), '# Monday\nShipped X.');
+    setDay('2026-12-08');
+    expect(cos.state().events).toEqual([]);
+    cos.send('Morning');
+    await waitFor(() => adapter.calls.length === 3 && cos.state().status === 'idle');
+    expect(adapter.calls[2].resumed).toBeUndefined();
+    expect(adapter.calls[2].opts.prompt).toContain('<previous-digest day="2026-12-07">');
+    expect(adapter.calls[2].opts.prompt).toContain('Shipped X.');
+    expect(cos.events('2026-12-07').length).toBe(6); // yesterday's conversation is kept
+  });
+
+  it('one turn at a time; Stop ends the turn; New conversation starts a fresh session', async () => {
+    const { adapter, cos } = setup();
+    adapter.hold = () => undefined;
+    cos.send('long job');
+    expect(cos.state().status).toBe('running');
+    expect(() => cos.send('another')).toThrow(/still answering/);
+    cos.interrupt();
+    await waitFor(() => cos.state().status === 'idle');
+    expect(cos.state().events.some((e) => e.t === 'text' && e.text === 'Stopped.')).toBe(true);
+
+    adapter.hold = undefined;
+    cos.send('again');
+    await waitFor(() => cos.state().status === 'idle' && adapter.calls.length === 2);
+    cos.newSession();
+    cos.send('fresh');
+    await waitFor(() => adapter.calls.length === 3 && cos.state().status === 'idle');
+    expect(adapter.calls[2].resumed).toBeUndefined();
+  });
+
+  it("refuses to start without the tool server, and doesn't overwrite instructions the user has made their own", () => {
+    const { paths, cos } = setup(null);
+    expect(() => cos.send('hi')).toThrow(/tool server isn't running/);
+    const agents = path.join(paths.cosDir, 'AGENTS.md');
+    expect(fs.readFileSync(agents, 'utf8')).toBe(COS_INSTRUCTIONS);
+    expect(fs.readFileSync(path.join(paths.cosDir, 'CLAUDE.md'), 'utf8')).toBe(COS_INSTRUCTIONS);
+    fs.writeFileSync(agents, '# My own rules\n');
+    cos.writeInstructions();
+    expect(fs.readFileSync(agents, 'utf8')).toBe('# My own rules\n');
+  });
+});

@@ -1,0 +1,244 @@
+import { EventEmitter } from 'events';
+import * as fs from 'fs';
+import * as path from 'path';
+import type { AgentAdapter, AgentRun, StartOpts } from '../adapters/types';
+import { appendJsonl, ensureDir, readJson, readJsonl, writeFileAtomic, writeJsonAtomic } from './fsutil';
+import { HarnessPaths } from './paths';
+import { dayKey } from './week';
+import { AgentKind, HarnessEvent, HarnessEventBody, nowIso } from './types';
+
+// The Chief of Staff (spec §4.7, D2, D11, US-11/12): one agent the user talks to about all
+// projects. It works in ~/MetaHarness/cos/, which holds no repositories, and reaches projects
+// only through the Meta-Harness MCP tools (WP-07). For Claude Code every built-in tool is off;
+// only mcp__metaharness__* is allowed. One CLI session per day (Q9); the first message of a new
+// day carries the previous day's digest when there is one (WP-10).
+
+export type CosStatus = 'idle' | 'running';
+
+export interface CosState {
+  day: string;
+  agent: AgentKind;
+  status: CosStatus;
+  sessionId?: string;
+  events: HarnessEvent[];
+  /** The last turn failed with this. */
+  error?: string;
+}
+
+interface CosFile {
+  day: string;
+  agent: AgentKind;
+  sessionId?: string;
+}
+
+export interface CosDeps {
+  paths: HarnessPaths;
+  adapters: Record<AgentKind, AgentAdapter>;
+  settings: () => { agent: AgentKind; model?: string };
+  /** MCP config file for --mcp-config (Claude). */
+  mcpConfigFile: () => string | undefined;
+  /** stdio bridge for CLIs that need a command (Codex). */
+  mcpBridge?: () => StartOpts['mcpBridge'];
+  log?: (m: string) => void;
+  /** For tests: what "today" is. */
+  today?: () => string;
+}
+
+const MARKER = '<!-- Written by Meta-Harness. Delete this line to keep your own edits. -->';
+
+export const COS_INSTRUCTIONS = `${MARKER}
+# Chief of Staff
+
+You are the user's chief of staff for software work across several projects. The user tells you what they want done; you turn it into work for coding agents, start it, keep track of it, and report back.
+
+## How you work
+- You have no file, shell or web tools. You see projects only through the Meta-Harness tools (\`list_projects\`, \`get_project_status\`, \`create_packet\`, \`dispatch\`, \`cancel\`, \`read_result\`, \`list_runs\`).
+- Before planning work in a project, read its status: its notes (CONTEXT.md), what is already running, and recent results. Don't start work that duplicates an open run.
+- One packet is one unit of work for one agent in one project. Split requests that touch several projects or unrelated changes into several packets. Use \`depends_on\` when one must land before another.
+- Write packets an agent with no other context can finish: a concrete goal, the context it needs, constraints, acceptance criteria it can check (tests, commands, behaviour), and likely files.
+- Create the packets, then dispatch them. Meta-Harness gives each run its own branch and worktree; over the concurrency cap a run waits in a queue, and that's fine.
+- If \`dispatch\` is refused because dispatch is paused, tell the user; don't retry.
+- When asked how things are going, use \`list_runs\` and \`read_result\` and answer from what they say.
+
+## How you answer
+- Short and concrete. Say what you started (packet ids and titles), what is waiting on what, and what needs the user (reviews, merges, decisions).
+- Ask a question only when a request is genuinely ambiguous in a way that changes the work. Otherwise make a sensible call and say what you chose.
+`;
+
+export class ChiefOfStaff extends EventEmitter {
+  private live?: AgentRun;
+  private status: CosStatus = 'idle';
+  private error?: string;
+  private seq = 0;
+
+  constructor(private readonly deps: CosDeps) {
+    super();
+    ensureDir(deps.paths.cosDir);
+    this.writeInstructions();
+    this.seq = this.events().length;
+  }
+
+  private get stateFile() {
+    return path.join(this.deps.paths.cosDir, 'state.json');
+  }
+
+  private today(): string {
+    return this.deps.today?.() ?? dayKey(Date.now());
+  }
+
+  private file(): CosFile | undefined {
+    return readJson<CosFile | undefined>(this.stateFile, undefined);
+  }
+
+  private transcript(day = this.today()): string {
+    return path.join(this.deps.paths.cosDir, 'sessions', day, 'transcript.jsonl');
+  }
+
+  /** cos/AGENTS.md, mirrored to CLAUDE.md. Kept current unless the user removed the marker line. */
+  writeInstructions(): void {
+    for (const name of ['AGENTS.md', 'CLAUDE.md']) {
+      const f = path.join(this.deps.paths.cosDir, name);
+      let current = '';
+      try {
+        current = fs.readFileSync(f, 'utf8');
+      } catch {
+        /* new */
+      }
+      if (!current || (current.startsWith(MARKER) && current !== COS_INSTRUCTIONS)) writeFileAtomic(f, COS_INSTRUCTIONS);
+    }
+  }
+
+  events(day = this.today()): HarnessEvent[] {
+    return readJsonl<HarnessEvent>(this.transcript(day));
+  }
+
+  state(): CosState {
+    const f = this.file();
+    const day = this.today();
+    const sameDay = f?.day === day;
+    return { day, agent: this.deps.settings().agent, status: this.status, sessionId: sameDay ? f?.sessionId : undefined, events: this.events(day), error: this.error };
+  }
+
+  /** Send the user's message. One turn at a time: a message while it's answering is refused. */
+  send(text: string): void {
+    const msg = text.trim();
+    if (!msg) return;
+    if (this.status === 'running') throw new Error('The Chief of Staff is still answering. Wait, or stop it first.');
+    const { agent, model } = this.deps.settings();
+    const adapter = this.deps.adapters[agent];
+    if (!adapter?.capabilities.verified) throw new Error(`${adapter?.label ?? agent} can't be the Chief of Staff yet: its adapter isn't verified.`);
+    const mcpConfigFile = this.deps.mcpConfigFile();
+    if (!mcpConfigFile) throw new Error("Meta-Harness's tool server isn't running, so the Chief of Staff can't see your projects.");
+
+    const day = this.today();
+    let f = this.file();
+    if (!f || f.day !== day || f.agent !== agent) {
+      // A new day (or a different CLI): a new session, primed with the last digest (Q9).
+      f = { day, agent };
+      this.seq = this.events(day).length;
+      writeJsonAtomic(this.stateFile, f);
+    }
+    const first = !f.sessionId;
+    const prompt = first ? this.primer() + msg : msg;
+    this.record({ t: 'text', role: 'user', text: msg });
+    this.error = undefined;
+    this.setStatus('running');
+
+    const opts: StartOpts = {
+      cwd: this.deps.paths.cosDir,
+      prompt,
+      model,
+      permissionProfile: 'auto',
+      mcpConfigFile,
+      mcpOnly: true,
+      mcpBridge: this.deps.mcpBridge?.(),
+      tmpDir: path.join(this.deps.paths.tmpDir, 'cos'),
+    };
+    ensureDir(opts.tmpDir);
+    try {
+      this.live = f.sessionId ? adapter.resume(f.sessionId, opts) : adapter.start(opts);
+    } catch (err) {
+      this.fail((err as Error).message);
+      return;
+    }
+    void this.consume(this.live, f);
+  }
+
+  interrupt(): void {
+    this.live?.kill();
+  }
+
+  /** Start over: the next message begins a fresh session. */
+  newSession(): void {
+    if (this.status === 'running') throw new Error('Stop the Chief of Staff before starting a new conversation.');
+    const day = this.today();
+    writeJsonAtomic(this.stateFile, { day, agent: this.deps.settings().agent } satisfies CosFile);
+    this.record({ t: 'text', role: 'system', text: 'New conversation.' });
+  }
+
+  shutdown(): void {
+    this.live?.kill();
+  }
+
+  private primer(): string {
+    const parts: string[] = [];
+    const digests = path.join(this.deps.paths.cosDir, 'daily');
+    try {
+      const last = fs
+        .readdirSync(digests)
+        .filter((n) => n.endsWith('.md') && n < `${this.today()}.md`)
+        .sort()
+        .pop();
+      if (last) parts.push(`<previous-digest day="${last.replace(/\.md$/, '')}">\n${fs.readFileSync(path.join(digests, last), 'utf8').trim().slice(0, 12_000)}\n</previous-digest>`);
+    } catch {
+      /* no digests yet */
+    }
+    parts.push(`Today is ${this.today()}.`);
+    return `${parts.join('\n\n')}\n\n`;
+  }
+
+  private async consume(run: AgentRun, f: CosFile): Promise<void> {
+    let end: string | undefined;
+    let lastError: string | undefined;
+    try {
+      for await (const ev of run.events) {
+        if (ev.t === 'session' && ev.sessionId !== f.sessionId) {
+          f.sessionId = ev.sessionId;
+          writeJsonAtomic(this.stateFile, f);
+        }
+        if (ev.t === 'turn_end') end = ev.reason;
+        if (ev.t === 'error') lastError = ev.message;
+        if (ev.t === 'session' || ev.t === 'raw') continue;
+        this.record(ev);
+      }
+    } catch (err) {
+      lastError = (err as Error).message;
+    }
+    this.live = undefined;
+    if (end === 'done') this.setStatus('idle');
+    else if (end === 'interrupted') {
+      this.record({ t: 'text', role: 'system', text: 'Stopped.' });
+      this.setStatus('idle');
+    } else this.fail(lastError ?? 'The Chief of Staff stopped without answering.');
+  }
+
+  private fail(message: string): void {
+    this.live = undefined;
+    this.error = message;
+    this.deps.log?.(`chief of staff: ${message}`);
+    this.setStatus('idle');
+  }
+
+  private setStatus(s: CosStatus): void {
+    this.status = s;
+    this.emit('state', this.state());
+  }
+
+  private record(body: HarnessEventBody): void {
+    const ev = { ...body, ts: nowIso(), seq: this.seq++ } as HarnessEvent;
+    const file = this.transcript();
+    ensureDir(path.dirname(file));
+    appendJsonl(file, ev);
+    this.emit('event', ev);
+  }
+}

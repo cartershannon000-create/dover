@@ -79,6 +79,28 @@ footer button { padding: 7px 18px; }
 .result-head strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .result-when { flex: none; font-size: 11.5px; }
 .result-summary { font-size: 12.5px; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.msg.assistant > p { margin: 0 0 8px; }
+.msg.assistant > p:last-child, .msg.assistant > ul:last-child, .msg.assistant > pre:last-child { margin-bottom: 0; }
+.msg.assistant > ul { margin: 0 0 8px; padding-left: 20px; }
+.msg.assistant > ul li { margin: 2px 0; }
+.msg.assistant > h4, .msg.assistant > h5 { margin: 10px 0 4px; font-family: var(--serif); font-weight: 600; }
+.md-table { overflow-x: auto; margin: 0 0 8px; }
+.md-table table { border-collapse: collapse; font-size: 12.5px; }
+.md-table th, .md-table td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+.md-table th { font-weight: 600; color: var(--lichen); font-size: 11.5px; }
+.cos-intro { margin: 8px 4px; font-size: 13px; line-height: 1.55; }
+.cos-intro p { margin: 0 0 8px; }
+.cos-step { font-size: 12.5px; color: var(--lichen); margin: 2px 0; padding: 2px 4px; }
+.cos-step summary { cursor: pointer; list-style: none; }
+.cos-step summary::-webkit-details-marker { display: none; }
+.cos-step .icon { display: inline-block; width: 14px; color: var(--fern); }
+.cos-step pre { font-size: 11.5px; max-height: 220px; overflow: auto; }
+.cos-step.warn { color: var(--waiting); }
+.dispatch { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; margin: 6px 0; border-radius: 12px; font-weight: 400; border-left: 3px solid var(--fern); }
+.dispatch:hover { background: var(--pane-strong); }
+.dispatch-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
+.dispatch-top strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dispatch-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--lichen); }
 .history-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }
 .history-links { display: flex; gap: 4px; }
 `;

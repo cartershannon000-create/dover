@@ -229,6 +229,8 @@ running ⇄ interactive (terminal mode, §4.5)
 | `read_result` | `packet_id` | the result packet |
 | `list_runs` | `project?, state?` | run summaries |
 
+*As built (WP-08):* the CoS runs in the background process with **only** the Meta-Harness tools: for Claude Code, `--tools "" --strict-mcp-config --allowedTools mcp__metaharness`. That makes "it contains no repositories, so the CoS can only see projects through MCP tools" a hard limit, not a convention. One session per day (Q9 default). Schedules keep starting runs directly rather than through the CoS.
+
 *As built (WP-07):* the server runs in the background process, not a window. Its URL and token are written to `~/MetaHarness/cos/mcp.json` (owner-only) in Claude Code's `--mcp-config` format. Packet ids are `<project>/<id>`. A dispatch over the cap is queued, as D6 says, rather than rejected; `rejected` is returned only while paused or when a dependency isn't done.
 
 ### 4.8 Intent and result packets (Q5, proposed)

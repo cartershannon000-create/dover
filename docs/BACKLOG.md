@@ -85,7 +85,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 **As built:** `src/daemon/mcp.ts`, a minimal JSON-RPC handler with no SDK. It runs in the background process (D25), not a window, on `127.0.0.1:<random>/mcp`, with a new token each start. The connection goes to `~/MetaHarness/cos/mcp.json` (mode 600, Claude `--mcp-config` format). Packet ids are `<project>/<id>`, because ids count per project. The Supervisor gained `createPacket` and `dispatchPacket` (`createRun` now uses the same path). Over the cap, `dispatch` queues (D6) rather than refusing. It refuses while paused and while a `depends_on` packet isn't done (a done run, or a result packet with status done). Requests with a foreign `Origin` get 403. The stdio bridge is `dist/mcp-bridge.js --config <home>/cos/mcp.json`, which re-reads the config for every message. Tests: `test/mcp.test.ts`.
 
-## WP-08 Chief of Staff chat (M4, part 2) · Needs WP-07
+## WP-08 Chief of Staff chat (M4, part 2) · Done
 
 **Spec:** §3.2 CoS mode, §4.7, US-11, US-12, and Q9 (default: one CoS session per day).
 
@@ -96,6 +96,13 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - A `metaharness.cos.agent` setting picks the CLI.
 
 **Done when:** typing "fix X in project A and Y in project B" in the CoS chat produces two packets and two runs, shown as cards that update live.
+
+**As built:** `src/core/cos.ts` (`ChiefOfStaff`) runs in the background process. Its instructions are `cos/AGENTS.md` and `CLAUDE.md`, kept current until the user deletes the marker line. Claude runs with `--tools "" --strict-mcp-config --allowedTools mcp__metaharness`, so it has no file, shell or web access, only the Meta-Harness tools. Codex gets the stdio bridge and a read-only sandbox. Sessions:
+- One CLI session per day (Q9). The first message of a day carries the latest `cos/daily/*.md` digest.
+- **New conversation** starts over within a day.
+- One turn at a time, with **Stop**.
+
+Its runs have `source: chat`. The Chat view (`CosView`) renders tool calls as plain-words steps, and each `dispatch` as a live card that opens the run in its own tab. Assistant messages now render Markdown, tables included. Workspace has a Chief of Staff entry, and the command palette has **Meta-Harness: Chief of Staff**. Verified end to end with the real Claude CLI (Sonnet): one request became `list_projects` → 2× `get_project_status` → 2× `create_packet` → 2× `dispatch`, giving two runs in their own worktrees, in about 18 s. Schedules (WP-15) still start their runs directly: they already carry a full intent, and going through the CoS would add cost and a model in the loop for no gain. Tests: `test/cos.test.ts`.
 
 ## WP-09 Summarizer: result packets and CONTEXT.md (M5) · Done
 

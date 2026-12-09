@@ -104,6 +104,7 @@ export class ClaudeAdapter implements AgentAdapter {
     const a = ['-p', '--output-format', 'stream-json', '--verbose'];
     if (opts.model) a.push('--model', opts.model);
     if (opts.toolless) a.push('--tools', '', '--permission-mode', 'default');
+    else if (opts.mcpOnly) a.push('--tools', '', '--strict-mcp-config', '--allowedTools', 'mcp__metaharness', '--permission-mode', 'default');
     else a.push('--permission-mode', opts.permissionProfile === 'auto' ? 'bypassPermissions' : 'default');
     for (const d of opts.writableDirs ?? []) a.push('--add-dir', d);
     if (opts.systemAppend) a.push('--append-system-prompt-file', writeTempFile(opts.tmpDir, 'claude-append.md', opts.systemAppend));

@@ -12,6 +12,8 @@ const req = requester<WorkspaceRequest>(ch);
 export const OpenRun = createContext<(runId: string) => void>((runId) => void req({ action: 'openRun', runId }));
 /** How a project's overview opens: in the tab's Chat pane, or the side bar's Chat via the extension. */
 export const OpenProject = createContext<(projectId: string) => void>((projectId) => void req({ action: 'openProject', projectId }));
+/** How the Chief of Staff opens: in the tab's Chat pane, or the side bar's Chat via the extension. */
+export const OpenCos = createContext<() => void>(() => void req({ action: 'openCos' }));
 
 const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
 const FINISHED: RunStatus[] = ['done', 'cancelled'];
@@ -61,6 +63,8 @@ export function WorkspaceApp() {
       {s.paused && !s.readOnly && <div className="notice info">Dispatch is paused. Queued agents wait until you resume.</div>}
       {s.readOnly && <div className="notice info">Connecting to the Meta-Harness background process…</div>}
 
+      {s.projects.length > 0 && <CosEntry cos={s.cos} />}
+
       {s.projects.map((p) => (
         <ProjectCard key={p.id} p={p} agents={s.agents} readOnly={s.readOnly} />
       ))}
@@ -80,6 +84,28 @@ export function WorkspaceApp() {
 }
 
 // ---------------------------------------------------------------- project
+
+/** The Chief of Staff, at the top of Workspace: one place to ask for work across projects. */
+function CosEntry({ cos }: { cos?: WorkspaceSnapshot['cos'] }) {
+  const openCos = useContext(OpenCos);
+  const running = cos?.status === 'running';
+  return (
+    <button className="cos-entry glass" onClick={openCos} title="Ask for work across your projects">
+      <span className="cos-name">Chief of Staff</span>
+      <span className="muted cos-line">
+        {running ? (
+          <>
+            <span className="dot live" aria-hidden="true" /> Working…
+          </>
+        ) : cos?.dispatched ? (
+          `${cos.dispatched} task${cos.dispatched === 1 ? '' : 's'} started for you · open`
+        ) : (
+          'Say what you need; it plans and starts the agents'
+        )}
+      </span>
+    </button>
+  );
+}
 
 function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: AgentInfo[] | null; readOnly: boolean }) {
   const [composing, setComposing] = useState(false);
@@ -601,6 +627,10 @@ const CSS = `
 .step { flex: none; padding: 3px 11px; font-size: 12px; }
 .empty-runs { margin: 10px 2px 6px; }
 .finished-toggle { font-size: 11.5px; margin: 0 0 2px; }
+.cos-entry { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 14px; border-radius: var(--radius); font-weight: 400; }
+.cos-entry:hover { background: var(--pane-strong); }
+.cos-name { font-family: var(--serif); font-size: 16px; color: var(--moss); }
+.cos-line { font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
 button { white-space: nowrap; }
 .seg button { white-space: normal; }
 .seg.grid2 { display: grid; grid-template-columns: 1fr 1fr; }

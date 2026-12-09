@@ -82,6 +82,7 @@ const WORKSPACE: WorkspaceSnapshot = {
   paused: false,
   readOnly: false,
   canTakeOver: false,
+  cos: { status: 'idle', dispatched: 2 },
   agents: AGENTS,
   projects: [
     { id: 'p1', name: 'api-core', repoPath: '/Users/me/code/work/api-core', defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-30 * 24 * HOUR), runs: API_RUNS },
@@ -124,6 +125,40 @@ const PROJECT_CHOICES = [
 const choices: ToWebview = { type: 'choices', runs: CHOICES, projects: PROJECT_CHOICES };
 const runChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[0], events: EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false }];
 const finishedChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[3], events: EVENTS.slice(0, 8), projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false, hasResult: true }];
+
+const cosEv = (seq: number, body: HarnessEventBody): HarnessEvent => ({ ...body, seq, ts: iso(-20 * MIN + seq * 15_000) }) as HarnessEvent;
+const COS: ToWebview = {
+  type: 'cos',
+  agentLabel: 'Claude Code',
+  readOnly: false,
+  state: {
+    day: '2026-12-08',
+    agent: 'claude',
+    status: 'idle',
+    events: [
+      cosEv(0, { t: 'text', role: 'user', text: 'Fix the token refresh race in api-core, and add dark-mode tokens to billing-web.' }),
+      cosEv(1, { t: 'tool_call', id: 'c1', name: 'mcp__metaharness__get_project_status', input: { project: 'api-core' } }),
+      cosEv(2, { t: 'tool_result', id: 'c1', ok: true, output: '{"project":"api-core"}' }),
+      cosEv(3, { t: 'tool_call', id: 'c2', name: 'mcp__metaharness__create_packet', input: { project: 'api-core', title: 'Fix token refresh race' } }),
+      cosEv(4, { t: 'tool_result', id: 'c2', ok: true, output: '{"packet_id":"api-core/0007"}' }),
+      cosEv(5, { t: 'tool_call', id: 'c3', name: 'mcp__metaharness__dispatch', input: { packet_id: 'api-core/0007' } }),
+      cosEv(6, { t: 'tool_result', id: 'c3', ok: true, output: '{"run_id":"a","state":"starting"}' }),
+      cosEv(7, { t: 'tool_call', id: 'c4', name: 'mcp__metaharness__create_packet', input: { project: 'billing-web', title: 'Dark mode tokens' } }),
+      cosEv(8, { t: 'tool_result', id: 'c4', ok: true, output: '{"packet_id":"billing-web/0013"}' }),
+      cosEv(9, { t: 'tool_call', id: 'c5', name: 'mcp__metaharness__dispatch', input: { packet_id: 'billing-web/0013' } }),
+      cosEv(10, { t: 'tool_result', id: 'c5', ok: true, output: '{"run_id":"f","state":"queued"}' }),
+      cosEv(11, {
+        t: 'text',
+        role: 'assistant',
+        text: 'Started two tasks:\n\n| Packet | Task | State |\n|---|---|---|\n| api-core/0007 | Fix token refresh race | working |\n| billing-web/0013 | Dark mode tokens | queued (per-project cap) |\n\napi-core has **uncommitted changes** in your checkout, so commit them before you merge 0007.',
+      }),
+    ],
+  },
+  runs: [
+    { runId: 'a', packetId: '0007', title: 'Fix token refresh race', project: 'api-core', agent: 'claude', status: 'running' },
+    { runId: 'f', packetId: '0013', title: 'Dark mode tokens', project: 'billing-web', agent: 'codex', status: 'queued' },
+  ],
+};
 
 const OVERVIEW: ProjectOverview = {
   id: 'p1',
@@ -183,6 +218,8 @@ export const SCENARIOS: Scenario[] = [
   tab('tab-900', 900),
   tab('tab-520', 520),
   tab('tab-project-1400', 1400, [choices, { type: 'project', info: OVERVIEW }]),
+  tab('tab-cos-1400', 1400, [choices, COS]),
+  { name: 'sidebar-cos', page: 'chat', surface: 'docked', width: 340, height: 900, chat: [choices, COS] },
   { ...tab('tab-project-tall', 1100, [choices, { type: 'project', info: OVERVIEW }]), height: 1500 },
   { name: 'sidebar-workspace', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE) },
   { name: 'sidebar-chat', page: 'chat', surface: 'docked', width: 340, height: 900, chat: runChat },

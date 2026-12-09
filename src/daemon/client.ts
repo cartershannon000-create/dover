@@ -1,3 +1,4 @@
+import type { CosState } from '../core/cos';
 import { EventEmitter } from 'events';
 import * as net from 'net';
 import type { CreateRunInput, FinishCheck, Supervisor } from '../core/supervisor';
@@ -78,6 +79,9 @@ export class RemoteSupervisor extends EventEmitter {
   setPaused = (paused: boolean) => this.call('setPaused', paused);
   enterInteractive = (runId: string) => this.call('enterInteractive', runId) as Promise<Ret<'enterInteractive'>>;
   exitInteractive = (runId: string) => this.call('exitInteractive', runId);
+
+  /** The Chief of Staff (spec §4.7). Each returns its state, events included. */
+  cos = (action: 'send' | 'interrupt' | 'state' | 'newSession', text?: string) => this.request({ op: 'cos', action, text }) as Promise<CosState>;
 
   /** This window wrote projects.json or todos.json; the daemon and the other windows re-read it. */
   notifyChanged(what: SharedFile): Promise<unknown> {
@@ -201,6 +205,12 @@ export class RemoteSupervisor extends EventEmitter {
         return;
       case 'reminder':
         this.emit('reminder', m.todoId, m.missed);
+        return;
+      case 'cos':
+        this.emit('cos-event', m.ev);
+        return;
+      case 'cosState':
+        this.emit('cos-state', m.state);
         return;
       case 'bye':
         this.opts.log?.(`daemon: ${m.reason}`);

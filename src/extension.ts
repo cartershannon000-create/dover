@@ -55,6 +55,10 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       maxPerProject: cfg().get<number>('limits.maxPerProject') ?? 2,
       maxResumeAttempts: cfg().get<number>('resume.maxAttempts') ?? 3,
       prPollMinutes: cfg().get<number>('pr.pollMinutes') ?? 10,
+      cos: {
+        agent: (cfg().get<string>('cos.agent') || 'claude') as AgentKind,
+        model: cfg().get<string>('cos.model') ?? '',
+      },
       summarizer: {
         enabled: cfg().get<boolean>('summarizer.enabled') ?? true,
         agent: (cfg().get<string>('summarizer.agent') ?? '') as AgentKind | '',
@@ -152,6 +156,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
 
   // Workspace and Reminders state, shared by the side-bar sections and every Meta-Harness tab.
+  let cosStatus: 'idle' | 'running' = 'idle';
   const workspaceHub = new StateHub<WorkspaceRequest>(
     () => ({
       projects: registry.list().map((p) => ({ ...p, runs: sup.runs(p.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) })),
@@ -166,10 +171,12 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       // "readOnly" now means: not connected to the background process (yet, or right now).
       readOnly: !sup.connected,
       canTakeOver: false,
+      cos: { status: cosStatus, dispatched: sup.runs().filter((r) => r.source === 'chat' && r.status !== 'done' && r.status !== 'cancelled').length },
     }),
     (r, from) => handleWorkspace(r, from),
   );
   const workspace = new WorkspaceView(ctx.extensionUri, workspaceHub);
+  sup.on('cos-state', (st: { status: 'idle' | 'running' }) => ((cosStatus = st.status), workspaceHub.refresh()));
   ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(WorkspaceView.id, workspace, { webviewOptions: { retainContextWhenHidden: true } }));
   registry.on('change', () => workspaceHub.refresh());
   ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(ChatPanels.viewId, panels, { webviewOptions: { retainContextWhenHidden: true } }));
@@ -384,6 +391,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       case 'openProject':
         panels.openProject(r.projectId, from?.kind === 'sidebar' ? 'sidebar' : undefined);
         return;
+      case 'openCos':
+        panels.openCos(from?.kind === 'sidebar' ? 'sidebar' : undefined);
+        return;
       case 'runCommand':
         return vscode.commands.executeCommand(`metaharness.${r.command}`, r.runId);
       case 'openContext':
@@ -588,6 +598,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   reg('metaharness.open', () => tabs.open());
   reg('metaharness.openNewTab', () => tabs.create());
   reg('metaharness.openSidebar', () => vscode.commands.executeCommand(`${WorkspaceView.id}.focus`));
+  reg('metaharness.chiefOfStaff', () => (tabs.count ? undefined : tabs.open(), setTimeout(() => panels.openCos(), tabs.count ? 0 : 600)));
   // After VS Code has restored any Meta-Harness tabs, so a restored tab isn't doubled.
   if (cfg().get<boolean>('revealOnStartup')) setTimeout(() => tabs.count === 0 && tabs.open(), 1500);
   reg('metaharness.showAuth', async () => {

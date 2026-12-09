@@ -32,6 +32,10 @@ export interface StartOpts {
   permissionProfile: PermissionProfile;
   /** Network access for the sandbox (needed to push in PR finish mode). */
   network?: boolean;
+  /** Only the Meta-Harness MCP tools, no built-in ones (the Chief of Staff, spec §4.7). */
+  mcpOnly?: boolean;
+  /** The MCP server as a stdio command, for CLIs configured that way (Codex). */
+  mcpBridge?: { command: string; args: string[]; env?: Record<string, string> };
   /** No tools at all: the summarizer only reads its prompt and answers (spec §4.11). */
   toolless?: boolean;
   /** Scratch folder for temp files (e.g. system prompt file). */

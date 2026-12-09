@@ -6,6 +6,7 @@ import { HarnessPaths } from '../core/paths';
 import { ProjectRegistry } from '../core/registry';
 import { AuditLog, StateStore } from '../core/state';
 import { Supervisor } from '../core/supervisor';
+import { ChiefOfStaff } from '../core/cos';
 import { ScheduleStore } from '../core/schedules';
 import { Summarizer } from '../core/summarizer';
 import { TodoStore } from '../core/todos';
@@ -59,9 +60,22 @@ async function main(): Promise<void> {
     if (settings.summarizer?.enabled !== false) summarizer.enqueue(run);
   });
 
+  // The Chief of Staff (spec §4.7): its own CLI session, tools only through the MCP server below.
+  let mcpConfig: string | undefined;
+  const cos = new ChiefOfStaff({
+    paths,
+    adapters,
+    settings: () => ({ agent: settings.cos?.agent ?? 'claude', model: settings.cos?.model || undefined }),
+    mcpConfigFile: () => mcpConfig,
+    mcpBridge: () =>
+      mcpConfig ? { command: process.execPath, args: [path.join(__dirname, 'mcp-bridge.js'), '--config', mcpConfig], env: { ELECTRON_RUN_AS_NODE: '1' } } : undefined,
+    log,
+  });
+
   const build = fileHash(__filename);
   let pollMinutes = 0;
   const server = new DaemonServer({
+    cos,
     sup,
     registry,
     todos,
@@ -76,6 +90,7 @@ async function main(): Promise<void> {
       }
     },
     onExit: () => {
+      cos.shutdown();
       sup.shutdown();
       lock.release();
       setTimeout(() => process.exit(0), 100);
@@ -98,7 +113,7 @@ async function main(): Promise<void> {
   const mcp = new McpServer({ sup, registry, paths, log });
   try {
     await mcp.listen();
-    mcp.writeConfig();
+    mcpConfig = mcp.writeConfig();
     log(`MCP server for the Chief of Staff on ${mcp.url}`);
   } catch (err) {
     log(`MCP server didn't start: ${(err as Error).message}`);
@@ -158,6 +173,7 @@ async function main(): Promise<void> {
     sup.shutdown();
     unwatch.forEach((u) => u());
     mcp.close();
+    cos.shutdown();
     clearInterval(scheduleTimer);
     server.close();
     lock.release();

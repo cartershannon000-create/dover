@@ -148,7 +148,16 @@ export class CodexAdapter implements AgentAdapter {
    * it must be a writable root or commits fail.
    */
   private configArgs(opts: StartOpts): string[] {
-    if (opts.toolless) return ['-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"', ...(opts.model ? ['-m', opts.model] : [])];
+    if (opts.toolless || opts.mcpOnly) {
+      const a = ['-c', 'sandbox_mode="read-only"', '-c', 'approval_policy="never"'];
+      const b = opts.mcpOnly ? opts.mcpBridge : undefined;
+      if (b) {
+        a.push('-c', `mcp_servers.metaharness.command=${JSON.stringify(b.command)}`, '-c', `mcp_servers.metaharness.args=${JSON.stringify(b.args)}`);
+        if (b.env) a.push('-c', `mcp_servers.metaharness.env={${Object.entries(b.env).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(',')}}`);
+      }
+      if (opts.model) a.push('-m', opts.model);
+      return a;
+    }
     if (opts.permissionProfile !== 'auto') return []; // 'ask' → use the user's own Codex config (spec §4.6)
     const a = ['-c', 'sandbox_mode="workspace-write"', '-c', 'approval_policy="never"'];
     if (opts.writableDirs?.length) a.push('-c', `sandbox_workspace_write.writable_roots=${JSON.stringify(opts.writableDirs)}`);

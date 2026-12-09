@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { FromWebview, RunChoice, RunCommand, ToWebview } from '../src/ui/chatPanel';
+import type { CosRun, FromWebview, RunChoice, RunCommand, ToWebview } from '../src/ui/chatPanel';
+import type { CosState } from '../src/core/cos';
 import type { HistoryEntry } from '../src/core/history';
 import type { ProjectOverview } from '../src/core/projectInfo';
 import type { HarnessEvent, RunRecord, RunStatus } from '../src/core/types';
@@ -10,6 +11,8 @@ const ch = channel<ToWebview, FromWebview>('chat');
 
 /** Show another task in this page's Chat (docked surfaces only). */
 export const selectRun = (runId: string) => ch.post({ type: 'select', runId });
+/** Show the Chief of Staff in this page's Chat (docked surfaces only). */
+export const selectCos = () => ch.post({ type: 'showCos' });
 /** Show a project's overview in this page's Chat (docked surfaces only). */
 export const selectProject = (projectId: string) => ch.post({ type: 'showProject', projectId });
 
@@ -37,12 +40,26 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
   const [choices, setChoices] = useState<RunChoice[]>([]);
   const [projects, setProjects] = useState<Projects>([]);
   const [project, setProject] = useState<ProjectOverview>();
+  const [cos, setCos] = useState<CosModel>();
   const scroller = useRef<HTMLElement>(null);
   const stick = useRef(true);
 
   useEffect(() => {
     const off = ch.listen((m) => {
-      if (m.type === 'init') {
+      if (m.type === 'cos') {
+        setCos({ state: m.state, agentLabel: m.agentLabel, runs: m.runs, readOnly: m.readOnly });
+        setProject(undefined);
+        setRun(undefined);
+        setEmpty(false);
+        onRunChange?.('cos');
+      } else if (m.type === 'cosEvent') {
+        setCos((c) => (c && !c.state.events.some((e) => e.seq === m.ev.seq && e.ts === m.ev.ts) ? { ...c, state: { ...c.state, events: [...c.state.events, m.ev] } } : c));
+      } else if (m.type === 'cosState') {
+        setCos((c) => (c ? { ...c, state: { ...c.state, ...m.state, events: m.state.day !== c.state.day ? [] : c.state.events } } : c));
+      } else if (m.type === 'cosRuns') {
+        setCos((c) => (c ? { ...c, runs: m.runs } : c));
+      } else if (m.type === 'init') {
+        setCos(undefined);
         setProject(undefined);
         setEmpty(false);
         setBanner(undefined);
@@ -61,10 +78,12 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
           return m.info;
         });
         setRun(undefined);
+        setCos(undefined);
         setEvents([]);
         setEmpty(false);
         onRunChange?.(`p:${m.info.id}`);
       } else if (m.type === 'empty') {
+        setCos(undefined);
         setProject(undefined);
         setRun(undefined);
         setEvents([]);
@@ -77,7 +96,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         setBanner(m.message);
       }
     });
-    ch.post(savedRunId?.startsWith('p:') ? { type: 'ready', projectId: savedRunId.slice(2) } : { type: 'ready', runId: savedRunId });
+    ch.post(savedRunId === 'cos' ? { type: 'ready', cos: true } : savedRunId?.startsWith('p:') ? { type: 'ready', projectId: savedRunId.slice(2) } : { type: 'ready', runId: savedRunId });
     return off;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -97,6 +116,10 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
     for (const e of events) if (e.t === 'tool_result') m.set(e.id, e);
     return m;
   }, [events]);
+
+  if (cos) {
+    return <CosView model={cos} docked={docked} choices={choices} projects={projects} />;
+  }
 
   if (project) {
     return <ProjectView info={project} choices={choices} projects={projects} draft={draft} setDraft={setDraft} />;
@@ -216,9 +239,9 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
 }
 
 /** Docked only: switch what the Chat shows: a task, or a project's overview (`p:<id>`). */
-function Picker({ choices, projects, current, currentProject }: { choices: RunChoice[]; projects: Projects; current?: RunRecord; currentProject?: string }) {
+function Picker({ choices, projects, current, currentProject, currentCos }: { choices: RunChoice[]; projects: Projects; current?: RunRecord; currentProject?: string; currentCos?: boolean }) {
   const list = current && !choices.some((c) => c.runId === current.runId) ? [{ runId: current.runId, label: current.title, status: current.status }, ...choices] : choices;
-  const value = currentProject ? `p:${currentProject}` : (current?.runId ?? '');
+  const value = currentCos ? 'cos' : currentProject ? `p:${currentProject}` : (current?.runId ?? '');
   return (
     <select
       className="picker"
@@ -227,11 +250,13 @@ function Picker({ choices, projects, current, currentProject }: { choices: RunCh
       onChange={(e) => {
         const v = e.target.value;
         if (!v) return;
-        if (v.startsWith('p:')) ch.post({ type: 'showProject', projectId: v.slice(2) });
+        if (v === 'cos') ch.post({ type: 'showCos' });
+        else if (v.startsWith('p:')) ch.post({ type: 'showProject', projectId: v.slice(2) });
         else ch.post({ type: 'select', runId: v });
       }}
     >
       {!value && <option value="">Choose a task or project…</option>}
+      <option value="cos">Chief of Staff</option>
       {list.length > 0 && (
         <optgroup label="Tasks">
           {list.map((c) => (
@@ -251,6 +276,189 @@ function Picker({ choices, projects, current, currentProject }: { choices: RunCh
         </optgroup>
       )}
     </select>
+  );
+}
+
+// ---------------------------------------------------------------- Chief of Staff
+
+interface CosModel {
+  state: CosState;
+  agentLabel: string;
+  runs: CosRun[];
+  readOnly: boolean;
+}
+
+/** Tool names as the CLI reports them: "mcp__metaharness__dispatch" (Claude), "metaharness.dispatch" (Codex). */
+const cosTool = (name: string) => name.replace(/^mcp__metaharness__|^metaharness[.:/]/, '');
+
+function parseJson(text?: string): Record<string, any> | undefined {
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/** The Chief of Staff's conversation: what you asked, what it planned and started (as live cards), what it said. */
+function CosView({ model, docked, choices, projects }: { model: CosModel; docked: boolean; choices: RunChoice[]; projects: Projects }) {
+  const { state, agentLabel, runs, readOnly } = model;
+  const [draft, setDraft] = useState('');
+  const scroller = useRef<HTMLElement>(null);
+  const stick = useRef(true);
+  const running = state.status === 'running';
+  const results = useMemo(() => {
+    const m = new Map<string, ToolResult>();
+    for (const e of state.events) if (e.t === 'tool_result') m.set(e.id, e);
+    return m;
+  }, [state.events]);
+  const byRun = useMemo(() => new Map(runs.map((r) => [r.runId, r])), [runs]);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [state.events.length, running]);
+  const send = () => {
+    if (!draft.trim() || running || readOnly) return;
+    ch.post({ type: 'send', text: draft });
+    setDraft('');
+    stick.current = true;
+  };
+  const shown = state.events.filter((e) => e.t !== 'tool_result' && e.t !== 'usage' && !(e.t === 'turn_end' && e.reason === 'done'));
+
+  return (
+    <div className="chat cos">
+      <header className="glass">
+        {docked ? (
+          <div className="docked-top">
+            <Picker choices={choices} projects={projects} currentCos />
+          </div>
+        ) : (
+          <div className="title">Chief of Staff</div>
+        )}
+        <div className="sub">
+          {agentLabel} · today's conversation · sees your projects only through Meta-Harness
+        </div>
+        <div className="actions">
+          <span className="status">
+            <span className={`dot ${running ? 'live' : 'idle'}`} aria-hidden="true" />
+            {running ? 'Working' : 'Ready'}
+          </span>
+          {running && (
+            <button className="primary" onClick={() => ch.post({ type: 'cosAction', action: 'interrupt' })}>
+              Stop
+            </button>
+          )}
+          {!running && state.events.length > 0 && (
+            <button title="Start a fresh conversation; today's stays in the history" onClick={() => ch.post({ type: 'cosAction', action: 'newSession' })}>
+              New conversation
+            </button>
+          )}
+        </div>
+        {readOnly && <div className="notice info">Connecting to the Meta-Harness background process…</div>}
+        {state.error && (
+          <div className="notice error" role="alert">
+            {state.error}
+          </div>
+        )}
+      </header>
+
+      <main
+        ref={scroller}
+        onScroll={() => {
+          const el = scroller.current;
+          if (el) stick.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 80;
+        }}
+      >
+        <div className="thread">
+          {shown.length === 0 && (
+            <div className="cos-intro">
+              <p>Tell the Chief of Staff what you need across your projects. It reads each project's notes and open work, writes a task brief for each piece, and starts the agents. Each one shows up here as a card you can open.</p>
+              <p className="muted">For example: "Fix the token refresh race in api-core, and add dark-mode tokens to billing-web once that's merged."</p>
+            </div>
+          )}
+          {shown.map((e) =>
+            e.t === 'tool_call' ? (
+              <CosToolView key={`${e.ts}-${e.seq}`} call={e} result={results.get(e.id)} runs={byRun} />
+            ) : (
+              <EventView key={`${e.ts}-${e.seq}`} ev={e} results={results} showDebug={false} />
+            ),
+          )}
+          {running && (
+            <div className="working">
+              <span className="dot live" aria-hidden="true" /> Working…
+            </div>
+          )}
+        </div>
+      </main>
+
+      <footer className="glass">
+        <textarea
+          value={draft}
+          disabled={readOnly}
+          placeholder={running ? 'The Chief of Staff is answering…' : 'What should get done? (Ctrl/Cmd+Enter to send)'}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        <button className="primary" disabled={running || readOnly || !draft.trim()} onClick={send}>
+          Send
+        </button>
+      </footer>
+    </div>
+  );
+}
+
+/** One Meta-Harness tool call, in words; a dispatch becomes a card for the run it started. */
+function CosToolView({ call, result, runs }: { call: ToolCall; result?: ToolResult; runs: Map<string, CosRun> }) {
+  const name = cosTool(call.name);
+  const input = (call.input ?? {}) as Record<string, any>;
+  const out = parseJson(result?.output);
+  const failed = result && (!result.ok || (!out && name !== 'read_result'));
+  if (name === 'dispatch') {
+    const run = out?.run_id ? runs.get(String(out.run_id)) : undefined;
+    if (run) return <DispatchCard run={run} />;
+    return (
+      <div className={`cos-step ${out?.rejected || failed ? 'warn' : ''}`}>
+        {!result ? 'Starting' : out?.rejected ? `Not started: ${out.rejected}` : failed ? `Couldn't start: ${result.output ?? ''}` : 'Started'} {String(input.packet_id ?? '')}
+      </div>
+    );
+  }
+  const words: Record<string, string> = {
+    list_projects: 'Looked over the projects',
+    get_project_status: `Read ${input.project ?? 'a project'}'s notes and open work`,
+    create_packet: out?.packet_id ? `Wrote the brief ${out.packet_id} · ${input.title ?? ''}` : `Writing a brief · ${input.title ?? ''}`,
+    list_runs: input.project ? `Checked ${input.project}'s tasks` : 'Checked the tasks',
+    read_result: `Read the result of ${input.packet_id ?? 'a task'}`,
+    cancel: 'Cancelled a run',
+  };
+  return (
+    <details className={`cos-step ${failed && result?.output && !out ? 'warn' : ''}`}>
+      <summary>
+        <span className="icon">{!result ? '◌' : result.ok ? '✓' : '✗'}</span> {words[name] ?? name}
+      </summary>
+      <pre>{JSON.stringify(call.input, null, 2)}</pre>
+      {result?.output && <pre className="output">{result.output.slice(0, 4000)}</pre>}
+    </details>
+  );
+}
+
+function DispatchCard({ run }: { run: CosRun }) {
+  const [dot, word] = STATUS_LOOK[run.status] ?? ['', run.status];
+  return (
+    <button className="dispatch glass" title="Open this task in its own tab" onClick={() => ch.post({ type: 'popOutRun', runId: run.runId })}>
+      <span className="dispatch-top">
+        <span className="packet">{run.packetId}</span>
+        <strong>{run.title}</strong>
+      </span>
+      <span className="dispatch-meta">
+        <span className={`dot ${dot}`} aria-hidden="true" />
+        {(run.outcome && OUTCOME_WORD[run.outcome]) || word} · {run.project} · {AGENT_LABEL[run.agent] ?? run.agent}
+      </span>
+    </button>
   );
 }
 
@@ -393,6 +601,39 @@ function Markdown({ text }: { text: string }) {
       for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
       i++;
       blocks.push(<pre key={key++}>{code.join('\n')}</pre>);
+    } else if (/^\s*\|.*\|\s*$/.test(line)) {
+      const rows: string[][] = [];
+      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) {
+        if (/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) continue; // the |---|---| rule
+        rows.push(lines[i].trim().slice(1, -1).split('|').map((c) => c.trim()));
+      }
+      const [head, ...body] = rows;
+      blocks.push(
+        <div className="md-table" key={key++}>
+          <table>
+            <thead>
+              <tr>
+                {head.map((c, n) => (
+                  <th key={n}>
+                    <Inline text={c} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {body.map((r, n) => (
+                <tr key={n}>
+                  {r.map((c, m) => (
+                    <td key={m}>
+                      <Inline text={c} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
     } else if (/^#{1,6}\s/.test(line)) {
       const level = line.match(/^#+/)![0].length;
       const content = <Inline text={line.replace(/^#+\s*/, '')} />;
@@ -414,7 +655,7 @@ function Markdown({ text }: { text: string }) {
       i++;
     } else {
       const para: string[] = [];
-      for (; i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|\s*([-*]|\d+\.)\s)/.test(lines[i]); i++) para.push(lines[i]);
+      for (; i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|\s*([-*]|\d+\.)\s|\s*\|.*\|\s*$)/.test(lines[i]); i++) para.push(lines[i]);
       blocks.push(
         <p key={key++}>
           <Inline text={para.join(' ')} />
@@ -512,7 +753,7 @@ function EventView({ ev, results, showDebug }: { ev: HarnessEvent; results: Map<
       if (ev.role === 'system') return <div className="msg system">{ev.text}</div>;
       return (
         <div className="msg assistant">
-          <RichText text={ev.text} />
+          <Markdown text={ev.text} />
         </div>
       );
     case 'tool_call':
@@ -560,22 +801,5 @@ function toolHint(input: unknown): string {
   return typeof v === 'string' ? v.slice(0, 120) : '';
 }
 
-/** Minimal markdown: fenced code blocks and inline code. */
-function RichText({ text }: { text: string }) {
-  const parts = text.split(/```[^\n]*\n?/);
-  return (
-    <>
-      {parts.map((p, i) =>
-        i % 2 === 1 ? (
-          <pre key={i}>{p.replace(/\n$/, '')}</pre>
-        ) : (
-          <span key={i}>
-            {p.split(/(`[^`\n]+`)/).map((s, j) => (s.startsWith('`') && s.endsWith('`') && s.length > 2 ? <code key={j}>{s.slice(1, -1)}</code> : s))}
-          </span>
-        ),
-      )}
-    </>
-  );
-}
 
 const fmt = (n?: number) => (n === undefined ? '–' : n.toLocaleString());
