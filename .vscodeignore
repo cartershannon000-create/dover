@@ -1,6 +1,7 @@
 **
 !dist/extension.js
 !dist/daemon.js
+!dist/mcp-bridge.js
 !dist/webview.js
 !dist/workspace.js
 !dist/reminders.js

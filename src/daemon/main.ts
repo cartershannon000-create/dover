@@ -11,6 +11,7 @@ import { Summarizer } from '../core/summarizer';
 import { TodoStore } from '../core/todos';
 import { AgentKind } from '../core/types';
 import { DaemonSettings, daemonSocketPath, fileHash } from './protocol';
+import { McpServer } from './mcp';
 import { DaemonServer } from './server';
 
 /**
@@ -93,6 +94,16 @@ async function main(): Promise<void> {
   await server.ready;
   sup.recoverOnActivation();
 
+  // The Chief of Staff's tools (spec §4.7): local only, new token every start.
+  const mcp = new McpServer({ sup, registry, paths, log });
+  try {
+    await mcp.listen();
+    mcp.writeConfig();
+    log(`MCP server for the Chief of Staff on ${mcp.url}`);
+  } catch (err) {
+    log(`MCP server didn't start: ${(err as Error).message}`);
+  }
+
   // Retry summaries that fell back to metadata last time (needs_summary in the result packet).
   if (settings.summarizer?.enabled !== false) {
     for (const project of registry.list()) {
@@ -146,6 +157,7 @@ async function main(): Promise<void> {
     log(`${sig}: stopping agents (they resume when the daemon next starts)`);
     sup.shutdown();
     unwatch.forEach((u) => u());
+    mcp.close();
     clearInterval(scheduleTimer);
     server.close();
     lock.release();

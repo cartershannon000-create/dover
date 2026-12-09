@@ -1,0 +1,168 @@
+import { spawn } from 'child_process';
+import { buildSync } from 'esbuild';
+import * as fs from 'fs';
+import * as path from 'path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { AdapterRegistry } from '../src/adapters';
+import type { AgentAdapter, AgentRun, StartOpts } from '../src/adapters/types';
+import { McpServer } from '../src/daemon/mcp';
+import { HarnessPaths } from '../src/core/paths';
+import { ProjectRegistry } from '../src/core/registry';
+import { AuditLog, StateStore } from '../src/core/state';
+import { Supervisor } from '../src/core/supervisor';
+import type { HarnessEventBody } from '../src/core/types';
+import { makeRepo, tmpDir, waitFor } from './helpers';
+
+/** Each turn says one line and ends. */
+class QuickAdapter implements AgentAdapter {
+  readonly kind = 'claude' as const;
+  readonly label = 'Quick';
+  readonly capabilities = { mcp: true, permissionRouting: true, multiTurnStdin: false, resume: true, verified: true };
+  starts: StartOpts[] = [];
+  async detect() {
+    return { installed: true };
+  }
+  start(opts: StartOpts): AgentRun {
+    this.starts.push(opts);
+    const evs: HarnessEventBody[] = [{ t: 'session', sessionId: `s${this.starts.length}` }, { t: 'text', role: 'assistant', text: 'ok' }, { t: 'turn_end', reason: 'done' }];
+    return { pid: 1, kill: () => undefined, events: (async function* () { yield* evs; })() };
+  }
+  resume(_s: string, opts: StartOpts) {
+    return this.start(opts);
+  }
+  async terminalCommand() {
+    return { cmd: 'x', args: [] };
+  }
+  nativeSessionPath() {
+    return undefined;
+  }
+}
+
+let paths: HarnessPaths;
+let registry: ProjectRegistry;
+let sup: Supervisor;
+let mcp: McpServer;
+let adapter: QuickAdapter;
+let settings = { maxRunning: 4, maxPerProject: 2, maxResumeAttempts: 3 };
+
+async function call(method: string, params: unknown = {}, token = mcp.token) {
+  const res = await fetch(mcp.url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+  return { status: res.status, body: res.status === 200 ? ((await res.json()) as { result?: any; error?: any }) : undefined };
+}
+
+async function tool(name: string, args: Record<string, unknown> = {}) {
+  const { body } = await call('tools/call', { name, arguments: args });
+  const r = body!.result;
+  const text: string = r.content[0].text;
+  let value: any = text;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    /* plain text */
+  }
+  return { error: !!r.isError, value };
+}
+
+beforeEach(async () => {
+  paths = new HarnessPaths(tmpDir('mh-mcp-'));
+  registry = new ProjectRegistry(paths);
+  adapter = new QuickAdapter();
+  settings = { maxRunning: 4, maxPerProject: 2, maxResumeAttempts: 3 };
+  const adapters = { claude: adapter, codex: adapter, cursor: adapter, copilot: adapter } as unknown as AdapterRegistry;
+  sup = new Supervisor({ paths, registry, state: new StateStore(paths), audit: new AuditLog(paths), adapters, settings: () => settings });
+  mcp = new McpServer({ sup, registry, paths });
+  await mcp.listen();
+  await registry.add({ folder: makeRepo('api'), defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto' });
+});
+
+afterEach(() => {
+  sup.shutdown();
+  mcp.close();
+});
+
+describe('MCP server for the Chief of Staff (WP-07)', () => {
+  it('needs the bearer token, and speaks MCP initialize and tools/list', async () => {
+    expect((await call('tools/list', {}, 'wrong')).status).toBe(401);
+    const res = await fetch(mcp.url, { method: 'POST', headers: { Authorization: `Bearer ${mcp.token}`, Origin: 'https://evil.example' }, body: '{}' });
+    expect(res.status).toBe(403);
+
+    const init = await call('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+    expect(init.body!.result.protocolVersion).toBe('2025-03-26');
+    expect(init.body!.result.capabilities.tools).toBeTruthy();
+    const note = await fetch(mcp.url, { method: 'POST', headers: { Authorization: `Bearer ${mcp.token}` }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
+    expect(note.status).toBe(202);
+
+    const tools = (await call('tools/list')).body!.result.tools.map((t: { name: string }) => t.name);
+    expect(tools).toEqual(['list_projects', 'get_project_status', 'create_packet', 'dispatch', 'cancel', 'read_result', 'list_runs']);
+    expect((await call('nope')).body!.error.code).toBe(-32601);
+  });
+
+  it('plans and dispatches work: create_packet → dispatch → list_runs → get_project_status', async () => {
+    expect((await tool('list_projects')).value).toMatchObject([{ id: 'api', default_agent: 'claude', finish_mode: 'local', active_runs: 0 }]);
+
+    const made = await tool('create_packet', { project: 'api', title: 'Fix refresh race', goal: 'Make refresh single-flight.', acceptance: ['npm test passes'], files: ['src/auth.ts'] });
+    expect(made.value.packet_id).toBe('api/0001');
+    const intent = fs.readFileSync(made.value.file, 'utf8');
+    expect(intent).toContain('created_by: "cos"');
+    expect(intent).toContain('- npm test passes');
+    expect(sup.runs()).toEqual([]); // nothing starts until dispatch
+
+    const d = await tool('dispatch', { packet_id: 'api/0001' });
+    expect(d.value.state).toMatch(/starting|queued/);
+    expect(d.value.branch).toBe('mh/0001-fix-refresh-race');
+    await waitFor(() => sup.get(d.value.run_id)?.status === 'idle');
+    expect(adapter.starts[0].prompt).toContain('## Acceptance criteria\n- npm test passes');
+    expect(adapter.starts[0].cwd).toContain('api.wt'); // its own worktree (D6)
+
+    expect((await tool('dispatch', { packet_id: 'api/0001' })).error).toBe(true); // once only
+    const runs = (await tool('list_runs', { project: 'api' })).value;
+    expect(runs).toMatchObject([{ packet_id: 'api/0001', state: 'idle', title: 'Fix refresh race' }]);
+    const status = (await tool('get_project_status', { project: 'api' })).value;
+    expect(status.open_runs.length).toBe(1);
+    expect(status.context).toContain('# Project Context');
+
+    expect((await tool('read_result', { packet_id: 'api/0001' })).value).toMatch(/No result yet: the run is idle/);
+    expect((await tool('cancel', { run_id: d.value.run_id })).value.state).toBe('cancelled');
+    await waitFor(() => sup.get(d.value.run_id)?.status === 'cancelled');
+  });
+
+  it('refuses dispatch while paused and while a dependency is not done; queues over the cap', async () => {
+    await tool('create_packet', { project: 'api', title: 'First', goal: 'a' });
+    await tool('create_packet', { project: 'api', title: 'Second', goal: 'b', depends_on: ['0001'] });
+
+    sup.setPaused(true);
+    expect((await tool('dispatch', { packet_id: 'api/0001' })).value.rejected).toMatch(/paused/);
+    sup.setPaused(false);
+
+    expect((await tool('dispatch', { packet_id: 'api/0002' })).value.rejected).toMatch(/Waiting on api\/0001/);
+
+    // A result packet that says done satisfies the dependency.
+    const repo = registry.get('api')!.repoPath;
+    fs.writeFileSync(path.join(repo, '.metaharness', 'packets', '0001-first.result.md'), '---\nid: "0001"\nstatus: "done"\n---\n\n## Summary\nDone.\n');
+    expect((await tool('read_result', { packet_id: '0001', project: 'api' })).value).toContain('## Summary');
+
+    settings = { maxRunning: 0, maxPerProject: 0, maxResumeAttempts: 3 };
+    const queued = await tool('dispatch', { packet_id: 'api/0002' });
+    expect(queued.value.state).toBe('queued');
+
+    expect((await tool('create_packet', { project: 'nope', title: 'x', goal: 'y' })).value).toMatch(/No project "nope"/);
+    expect((await tool('dispatch', { packet_id: '42' })).value).toMatch(/look like/);
+  });
+
+  it('the stdio bridge forwards JSON-RPC to the server', async () => {
+    const config = mcp.writeConfig();
+    expect(fs.statSync(config).mode & 0o777).toBe(process.platform === 'win32' ? fs.statSync(config).mode & 0o777 : 0o600);
+    const bundle = path.join(tmpDir('mh-bridge-'), 'bridge.js');
+    buildSync({ entryPoints: [path.join(__dirname, '../src/daemon/mcpBridge.ts')], bundle: true, platform: 'node', outfile: bundle, logLevel: 'error' });
+    const child = spawn(process.execPath, [bundle, '--config', config], { stdio: ['pipe', 'pipe', 'inherit'] });
+    let out = '';
+    child.stdout.on('data', (b: Buffer) => (out += b.toString()));
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' }) + '\n');
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    child.stdin.end();
+    await new Promise((r) => child.on('exit', r));
+    const lines = out.trim().split('\n');
+    expect(lines.length).toBe(1);
+    expect(JSON.parse(lines[0]).result.tools.length).toBe(7);
+  });
+});

@@ -25,6 +25,15 @@ const builds = [
     format: 'cjs',
     target: 'node18',
   },
+  {
+    ...common,
+    // stdio → HTTP bridge to the MCP server, for CLIs that only speak stdio MCP (spec §4.7).
+    entryPoints: ['src/daemon/mcpBridge.ts'],
+    outfile: 'dist/mcp-bridge.js',
+    platform: 'node',
+    format: 'cjs',
+    target: 'node18',
+  },
   ...[
     ['webview/entries/chat.tsx', 'dist/webview.js'],
     ['webview/entries/workspace.tsx', 'dist/workspace.js'],

@@ -20,7 +20,7 @@ import {
   viewPr,
 } from './finish';
 import { addWorktree, defaultBranch, gitCommonDir } from './git';
-import { nextPacketId, packetFile, packetSlug, writeIntent } from './packets';
+import { IntentBody, IntentFrontmatter, findPacket, nextPacketId, packetFile, packetSlug, parseFrontmatter, writeIntent } from './packets';
 import { HarnessPaths, repoPaths, worktreePath } from './paths';
 import { ProjectRegistry } from './registry';
 import { AuditLog, StateStore } from './state';
@@ -55,6 +55,18 @@ export interface FinishCheck {
   pr?: PrInfo;
   /** Why the PR lookup failed (gh missing, not logged in, …). */
   prError?: string;
+}
+
+export interface CreatePacketInput {
+  projectId: string;
+  title: string;
+  body: IntentBody;
+  agent?: AgentKind;
+  model?: string;
+  dependsOn?: string[];
+  source?: RunSource;
+  sourceRef?: string;
+  createdBy?: 'user' | 'cos';
 }
 
 export interface CreateRunInput {
@@ -131,66 +143,94 @@ export class Supervisor extends EventEmitter {
   /** Create packet + worktree, queue the first turn (US-3). Worktree-only is enforced here (D6). */
   async createRun(input: CreateRunInput): Promise<RunRecord> {
     this.assertOwner();
-    const project = this.deps.registry.get(input.projectId);
-    if (!project) throw new Error(`Unknown project ${input.projectId}`);
-    const agent = input.agent ?? project.defaultAgent;
-    const adapter = this.deps.adapters[agent];
-    if (!adapter.capabilities.verified) {
-      throw new Error(`${adapter.label} adapter isn't verified yet (milestone M2).`);
-    }
+    const { project, fm, slug } = this.preparePacket(input.projectId, input.title, input.agent, input.model, input.source, input.sourceRef, input.createdBy);
+    writeIntent(project.repoPath, slug, fm, { goal: input.prompt });
+    return this.startPacket(project, fm, input.prompt, input.source ?? 'user', input.createdBy ?? 'user');
+  }
 
+  /**
+   * Write an intent packet without starting anything (the Chief of Staff's create_packet,
+   * spec §4.7). `dispatchPacket` starts it later.
+   */
+  createPacket(input: CreatePacketInput): { projectId: string; packetId: string; file: string } {
+    this.assertOwner();
+    const { project, fm, slug } = this.preparePacket(input.projectId, input.title, input.agent, input.model, input.source ?? 'chat', input.sourceRef, input.createdBy ?? 'cos');
+    fm.depends_on = input.dependsOn ?? [];
+    const file = writeIntent(project.repoPath, slug, fm, input.body);
+    this.deps.audit.write('packet', { project: project.id, packetId: fm.id, title: fm.title, by: fm.created_by });
+    return { projectId: project.id, packetId: fm.id, file };
+  }
+
+  /** Start the run for an intent packet that was written earlier. The packet body is the first prompt. */
+  async dispatchPacket(projectId: string, packetId: string): Promise<RunRecord> {
+    this.assertOwner();
+    const project = this.deps.registry.get(projectId);
+    if (!project) throw new Error(`Unknown project ${projectId}`);
+    const existing = this.runs(projectId).find((r) => r.packetId === packetId);
+    if (existing) throw new Error(`Packet ${packetId} was already dispatched as run ${existing.runId} (${existing.status}).`);
+    const file = findPacket(project.repoPath, packetId, 'intent');
+    if (!file) throw new Error(`No intent packet ${packetId} in ${project.name}.`);
+    const text = fs.readFileSync(file, 'utf8');
+    const fm = parseFrontmatter(text) as unknown as IntentFrontmatter;
+    const prompt = text.replace(/^---[\s\S]*?---\s*/, '').trim();
+    return this.startPacket(project, { ...fm, id: packetId }, prompt, fm.source ?? 'chat', fm.created_by ?? 'cos');
+  }
+
+  private preparePacket(projectId: string, title: string, agentIn?: AgentKind, model?: string, source?: RunSource, sourceRef?: string, createdBy?: 'user' | 'cos') {
+    const project = this.deps.registry.get(projectId);
+    if (!project) throw new Error(`Unknown project ${projectId}`);
+    const agent = agentIn ?? project.defaultAgent;
+    const adapter = this.deps.adapters[agent];
+    if (!adapter?.capabilities.verified) throw new Error(`${adapter?.label ?? agent} adapter isn't verified yet (milestone M2).`);
     const repo = project.repoPath;
     const packetId = nextPacketId(repo);
-    const slug = packetSlug(input.title);
-    const branch = `mh/${packetId}-${slug}`;
-    const worktree = worktreePath(repo, packetId, slug);
-    const { baseBranch } = await addWorktree({ repo, worktree, branch });
+    const slug = packetSlug(title);
+    const fm: IntentFrontmatter = {
+      id: packetId,
+      project: project.id,
+      title,
+      agent,
+      model: model ?? null,
+      source: source ?? 'user',
+      source_ref: sourceRef ?? null,
+      branch: `mh/${packetId}-${slug}`,
+      worktree: worktreePath(repo, packetId, slug),
+      finish_mode: project.finishMode,
+      depends_on: [],
+      created: nowIso(),
+      created_by: createdBy ?? 'user',
+    };
+    return { project, fm, slug };
+  }
+
+  /** Create the packet's worktree and queue its run (D6: every run gets a harness-made worktree). */
+  private async startPacket(project: Project, fm: IntentFrontmatter, prompt: string, source: RunSource, createdBy: 'user' | 'cos'): Promise<RunRecord> {
+    const repo = project.repoPath;
+    const { baseBranch } = await addWorktree({ repo, worktree: fm.worktree, branch: fm.branch });
     const gitDir = await gitCommonDir(repo);
-
-    writeIntent(
-      repo,
-      slug,
-      {
-        id: packetId,
-        project: project.id,
-        title: input.title,
-        agent,
-        model: input.model ?? null,
-        source: input.source ?? 'user',
-        source_ref: input.sourceRef ?? null,
-        branch,
-        worktree,
-        finish_mode: project.finishMode,
-        depends_on: [],
-        created: nowIso(),
-        created_by: input.createdBy ?? 'user',
-      },
-      { goal: input.prompt },
-    );
-
     const run: RunRecord = {
       runId: randomUUID(),
       projectId: project.id,
-      packetId,
-      title: input.title,
-      agent,
-      model: input.model,
-      worktree,
-      branch,
+      packetId: fm.id,
+      title: fm.title,
+      agent: fm.agent,
+      model: fm.model ?? undefined,
+      worktree: fm.worktree,
+      branch: fm.branch,
       baseBranch,
       gitDir,
       status: 'queued',
-      source: input.source ?? 'user',
-      priority: PRIORITY[input.source ?? 'user'],
-      pendingPrompt: input.prompt,
+      source,
+      priority: PRIORITY[source] ?? PRIORITY.user,
+      pendingPrompt: prompt,
       firstTurn: true,
       resumeAttempts: 0,
       createdAt: nowIso(),
       updatedAt: nowIso(),
     };
     this.deps.state.upsert(run);
-    this.record(run.runId, { t: 'text', role: 'user', text: input.prompt });
-    this.deps.audit.write('dispatch', { runId: run.runId, project: project.id, packetId, agent, branch, source: run.source, by: input.createdBy ?? 'user' });
+    this.record(run.runId, { t: 'text', role: 'user', text: prompt });
+    this.deps.audit.write('dispatch', { runId: run.runId, project: project.id, packetId: fm.id, agent: fm.agent, branch: fm.branch, source, by: createdBy });
     this.pump();
     return run;
   }

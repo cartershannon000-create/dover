@@ -70,7 +70,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 **Build:** the same as WP-05 for Copilot CLI (D7).
 
-## WP-07 MCP server for the Chief of Staff (M4, part 1) · Ready
+## WP-07 MCP server for the Chief of Staff (M4, part 1) · Done
 
 **Spec:** §4.7, D2, D6, D11.
 
@@ -82,6 +82,8 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - Use `@modelcontextprotocol/sdk` if it bundles cleanly with esbuild; otherwise write a minimal JSON-RPC handler.
 
 **Done when:** unit tests call each tool against a Supervisor with fake adapters; a bad token gets a 401; and `dispatch` refuses while paused.
+
+**As built:** `src/daemon/mcp.ts`, a minimal JSON-RPC handler with no SDK. It runs in the background process (D25), not a window, on `127.0.0.1:<random>/mcp`, with a new token each start. The connection goes to `~/MetaHarness/cos/mcp.json` (mode 600, Claude `--mcp-config` format). Packet ids are `<project>/<id>`, because ids count per project. The Supervisor gained `createPacket` and `dispatchPacket` (`createRun` now uses the same path). Over the cap, `dispatch` queues (D6) rather than refusing. It refuses while paused and while a `depends_on` packet isn't done (a done run, or a result packet with status done). Requests with a foreign `Origin` get 403. The stdio bridge is `dist/mcp-bridge.js --config <home>/cos/mcp.json`, which re-reads the config for every message. Tests: `test/mcp.test.ts`.
 
 ## WP-08 Chief of Staff chat (M4, part 2) · Needs WP-07
 

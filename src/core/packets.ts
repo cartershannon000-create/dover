@@ -48,6 +48,16 @@ export function packetSlug(title: string): string {
   return slugify(title, 24) || 'task';
 }
 
+/** The packet file with this id, whatever its slug ("0042-auth-fix.intent.md"). */
+export function findPacket(repo: string, id: string, kind: 'intent' | 'result'): string | undefined {
+  try {
+    const f = fs.readdirSync(repoPaths.packets(repo)).find((n) => n.startsWith(`${id}-`) && n.endsWith(`.${kind}.md`));
+    return f ? path.join(repoPaths.packets(repo), f) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function packetFile(repo: string, id: string, slug: string, kind: 'intent' | 'result'): string {
   return path.join(repoPaths.packets(repo), `${id}-${slug}.${kind}.md`);
 }
