@@ -307,10 +307,11 @@ function FinishMenu({ value, onChange }: { value: FinishMode; onChange: (m: Fini
     <Dropdown
       label="When a task is done"
       value={FINISH[value][0]}
+      icon={<span className={`ico ${value}`} aria-hidden="true">{value === 'pr' ? '⇡' : '✓'}</span>}
       groups={[
         {
           key: 'finish',
-          items: (Object.keys(FINISH) as FinishMode[]).map((m) => ({ key: m, label: FINISH[m][0], hint: FINISH[m][1], selected: value === m, onSelect: () => onChange(m) })),
+          items: (Object.keys(FINISH) as FinishMode[]).map((m) => ({ key: m, label: FINISH[m][0], hint: FINISH[m][1], icon: <span className={`ico ${m}`} aria-hidden="true">{m === 'pr' ? '⇡' : '✓'}</span>, selected: value === m, onSelect: () => onChange(m) })),
         },
       ]}
     />
@@ -439,7 +440,7 @@ function NewTask({ p, agents, onDone }: { p: Project; agents: AgentInfo[] | null
   };
 
   return (
-    <div className="new-task">
+    <div className="new-task" onKeyDown={(e) => e.key === 'Escape' && !e.defaultPrevented && onDone()}>
       <input
         id={`t-${p.id}`}
         ref={titleRef}
@@ -475,8 +476,8 @@ function NewTask({ p, agents, onDone }: { p: Project; agents: AgentInfo[] | null
           }}
         />
         <span className="task-buttons">
-          <button type="button" className="quiet" onClick={onDone}>
-            Cancel
+          <button type="button" className="quiet icon-btn" aria-label="Cancel" title="Cancel (Esc)" onClick={onDone}>
+            ✕
           </button>
           <button type="button" className="primary" disabled={busy} onClick={submit}>
             {busy ? 'Starting…' : 'Start'}
@@ -577,7 +578,7 @@ const CSS = `
 .small { font-size: 11.5px; }
 .row-gap { margin-top: 8px; }
 
-.project { padding: 12px 12px 8px; }
+.project { padding: 14px 12px 10px; }
 .project-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .project-title { min-width: 0; cursor: pointer; border-radius: 10px; margin: -4px -6px; padding: 4px 6px; transition: background 0.15s; }
 .project-title:hover { background: rgba(var(--ink-rgb), 0.035); }
@@ -586,16 +587,18 @@ const CSS = `
 .project-title h2 { font-size: 17px; line-height: 1.25; }
 .path { color: var(--lichen); font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-actions { position: relative; display: flex; gap: 2px; align-items: center; flex: none; }
-.new-task-btn { width: 100%; margin: 6px 0 4px; border-radius: 8px; background: transparent; border: 1px dashed var(--line-strong); color: var(--lichen); text-align: left; padding: 6px 10px; }
-.new-task-btn:hover { background: #fff; border-color: rgba(var(--accent-rgb), 0.35); color: var(--fern); }
-.menu { position: absolute; right: 0; top: 30px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
-.menu button { text-align: left; border-radius: 8px; }
+.new-task-btn { margin: 8px 0 4px; padding: 4px 13px 4px 10px; }
 
-.runs { list-style: none; margin: 10px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.run { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; cursor: pointer; transition: background 0.15s; }
-.run:hover { background: rgba(var(--ink-rgb), 0.035); }
+.menu { position: absolute; right: 0; top: 30px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
+.menu button { text-align: left; border-radius: 10px; background: transparent; box-shadow: none; font-weight: 450; }
+.menu button:hover { background: rgba(0, 0, 0, 0.045); box-shadow: none; }
+
+.runs { list-style: none; margin: 10px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.run { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 10px; border-radius: 10px; cursor: pointer; transition: background 0.15s; }
+.run:nth-child(even) { background: rgba(0, 0, 0, 0.03); }
+.run:hover, .run:nth-child(even):hover { background: rgba(0, 0, 0, 0.055); }
 .run-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.run-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 450; }
+.run-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 .packet { font-family: var(--mono); font-size: 10.5px; color: var(--lichen); }
 .run-meta { font-size: 11.5px; color: var(--lichen); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .err-hint { color: var(--fault); }
@@ -613,15 +616,15 @@ button { white-space: nowrap; }
 .new-task .task-title { font-weight: 500; }
 .new-task textarea { min-height: 72px; }
 .task-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px; }
-.task-foot .dd { flex: 0 1 auto; margin-left: -8px; }
+.task-foot .dd { flex: 0 1 auto; }
 .task-foot .dd-trigger { font-size: 12.5px; }
 .task-buttons { display: flex; gap: 2px; flex: none; }
-.task-buttons .quiet { padding: 4px 8px; }
+.task-buttons .icon-btn { width: 28px; height: 28px; padding: 0; font-size: 12px; }
 .form-card { padding: 16px 16px 14px; }
 .form-card h2 { font-size: 18px; }
 .lede { margin: 4px 0 12px; font-size: 12.5px; line-height: 1.5; }
-.folder-field { display: flex; align-items: center; gap: 2px; padding: 2px 3px 2px 0; border: 1px solid var(--line-strong); border-radius: 10px; background: #fff; }
-.folder-field:focus-within { border-color: rgba(var(--accent-rgb), 0.5); }
+.folder-field { display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 0; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, 0.8); }
+.folder-field:focus-within { border-color: rgba(0, 0, 0, 0.18); background: #fff; }
 .folder-field input { flex: 1; min-width: 0; border: none; background: transparent; }
 .folder-field input:focus-visible { outline: none; }
 .folder-field button { flex: none; }
@@ -630,8 +633,7 @@ button { white-space: nowrap; }
 .input-row input { flex: 1; min-width: 0; }
 .form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
 .notice { margin-top: 10px; }
-.add-project { align-self: flex-start; background: transparent; border-color: var(--line-strong); color: var(--moss); }
-.add-project:hover { background: #fff; }
+.add-project { align-self: flex-start; }
 
 .agents { padding: 4px 6px; }
 .agents-head { display: flex; justify-content: space-between; align-items: center; }
@@ -641,7 +643,7 @@ button { white-space: nowrap; }
 .agent-name { font-weight: 450; min-width: 58px; }
 .agent-state { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .main-controls { display: inline-flex; gap: 2px; align-items: center; flex: none; }
-.main-controls .dd-trigger { padding: 1px 6px; font-size: 12px; }
+.main-controls .dd-trigger { padding: 2px 9px; font-size: 12px; }
 .main-controls .tag { margin-left: 0; }
 .make-main { padding: 1px 9px; font-size: 11.5px; opacity: 0; transition: opacity 0.15s; }
 .agents li:hover .make-main, .make-main:focus-visible { opacity: 1; }

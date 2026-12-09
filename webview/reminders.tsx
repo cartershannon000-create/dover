@@ -740,7 +740,7 @@ const CSS = `
 .span input[type="date"] { flex: 1 1 100%; min-width: 0; }
 .span input[type="time"] { flex: 1 1 0; min-width: 0; }
 .todo.focus { background: var(--soft); }
-.todo.focus.live { background: #dfeee3; }
+.todo.focus.live { background: #e3ebf8; }
 .focus-mark { flex: none; width: 4px; align-self: stretch; min-height: 30px; border-radius: 2px; background: var(--live); margin: 0 6px 0 6px; }
 .group h3 { font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--lichen); margin: 4px 6px 4px; }
 .g-due h3 { color: var(--waiting); }

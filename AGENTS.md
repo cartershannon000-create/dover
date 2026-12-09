@@ -34,7 +34,7 @@ For UI changes, also run `npm run preview` (after `npm run build`). It renders e
     webview/entries/  one bundle per page; app.tsx is the Meta-Harness tab
     test/           vitest
 
-- **Style:** the visual language is in `webview/glass.ts` ("paper and glass", after Legora: warm paper, ink, forest green; see D27). Reuse its tokens and classes; don't introduce new colours or fonts. To pick one value from a list, use the `Dropdown` / `AgentModelMenu` in `webview/menu.tsx`, not tiles or a native `<select>`.
+- **Style:** the visual language is in `webview/glass.ts` (neutral "liquid glass" after Legora: grey field, frosted white slabs, white chips, black primary; see D27). Reuse its tokens and classes; don't introduce new colours or fonts. To pick one value from a list, use the `Dropdown` / `AgentModelMenu` in `webview/menu.tsx`, not tiles or a native `<select>`.
 - **UI over pop-ups:** use inline forms in the webviews, not chains of quick-picks.
 - **Messages:** pages talk to the extension through typed messages (`ToWorkspace`, `FromWebview`, …). Shared state goes through `StateHub` (`src/ui/hub.ts`), so every tab and the side bar stay in sync.
 - **Platforms:** it runs on macOS and Windows. Use `cross-spawn`, `path.join`, and no shell strings (spec §4.14).

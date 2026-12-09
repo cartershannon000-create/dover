@@ -222,7 +222,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         <textarea
           value={draft}
           disabled={!canSend}
-          placeholder={canSend ? 'Message the agent… (Ctrl/Cmd+Enter to send)' : statusHint(run.status, meta.readOnly)}
+          placeholder={canSend ? 'Message the agent…' : statusHint(run.status, meta.readOnly)}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -231,9 +231,12 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
             }
           }}
         />
-        <button className="primary" disabled={!canSend || !draft.trim()} onClick={send}>
-          Send
-        </button>
+        <div className="composer-bar">
+          <span className="composer-hint">{canSend ? 'Ctrl/Cmd + Enter to send' : ''}</span>
+          <button className="primary send" aria-label="Send" title="Send (Ctrl/Cmd+Enter)" disabled={!canSend || !draft.trim()} onClick={send}>
+            ↑
+          </button>
+        </div>
       </footer>
       )}
     </div>
@@ -471,7 +474,7 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
         <textarea
           value={draft}
           disabled={readOnly}
-          placeholder={running ? 'The Chief of Staff is answering…' : 'What should get done? (Ctrl/Cmd+Enter to send)'}
+          placeholder={running ? 'The Chief of Staff is answering…' : 'Give me a task to work on…'}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -480,9 +483,12 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
             }
           }}
         />
-        <button className="primary" disabled={running || readOnly || !draft.trim()} onClick={send}>
-          Send
-        </button>
+        <div className="composer-bar">
+          <span className="composer-hint">Ctrl/Cmd + Enter to send</span>
+          <button className="primary send" aria-label="Send" title="Send (Ctrl/Cmd+Enter)" disabled={running || readOnly || !draft.trim()} onClick={send}>
+            ↑
+          </button>
+        </div>
       </footer>
     </div>
   );
@@ -647,7 +653,7 @@ function ProjectView({ info, choices, projects, draft, setDraft }: { info: Proje
       <footer className="glass">
         <textarea
           value={draft}
-          placeholder={`Start a task in ${info.name}… (first line becomes its title; Ctrl/Cmd+Enter)`}
+          placeholder={`Start a task in ${info.name}…`}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -656,9 +662,12 @@ function ProjectView({ info, choices, projects, draft, setDraft }: { info: Proje
             }
           }}
         />
-        <button className="primary" disabled={!draft.trim()} onClick={start}>
-          Start task
-        </button>
+        <div className="composer-bar">
+          <span className="composer-hint">First line becomes the title</span>
+          <button className="primary" disabled={!draft.trim()} onClick={start}>
+            Start task
+          </button>
+        </div>
       </footer>
     </div>
   );

@@ -266,11 +266,10 @@ html, body, #root { height: 100%; }
 body { overflow: hidden; min-height: 0; }
 .app { height: 100%; display: flex; flex-direction: column; }
 .app-bar { flex: none; display: flex; align-items: center; gap: 14px; padding: 10px 14px 8px; }
-.wordmark { font-family: var(--display); font-size: 16px; font-weight: 400; letter-spacing: -0.02em; color: var(--moss); }
-.toggles { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: rgba(var(--ink-rgb), 0.05); border: 1px solid transparent; }
-.toggles button { border: none; background: transparent; padding: 3px 12px; font-size: 12px; color: var(--lichen); }
-.toggles button[aria-pressed="true"] { background: #fff; color: var(--moss); box-shadow: 0 1px 2px rgba(var(--ink-rgb), 0.08); }
-.toggles button:hover { background: rgba(255, 255, 255, 0.7); border-color: transparent; }
+.wordmark { font-family: var(--display); font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--moss); }
+.toggles { display: inline-flex; gap: 6px; }
+.toggles button { padding: 3px 13px; font-size: 12.5px; color: var(--moss); }
+.toggles button[aria-pressed="true"] { background: rgba(0, 0, 0, 0.06); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06); }
 .restore { margin-left: auto; font-size: 12px; }
 
 .panes { flex: 1; min-height: 0; display: flex; gap: 8px; padding: 0 10px 10px; }

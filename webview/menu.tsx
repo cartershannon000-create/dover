@@ -2,14 +2,16 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentKind } from '../src/core/types';
 import type { AgentInfo } from '../src/ui/workspaceView';
 
-// A compact dropdown: a text-like trigger ("Claude Code · Opus ⌄") that opens a small frosted
-// menu under it. Used instead of tile grids and native selects wherever a form picks one value.
+// A compact dropdown: a white chip trigger ("● Claude Code · Opus ⌄") that opens a white card of
+// roomy rows under it, each with an optional coloured badge (after Legora's menus). Used instead of tile grids and native selects wherever a form picks one value.
 // Styles live in glass.ts (.dd-*).
 
 export interface DropItem {
   key: string;
   label: ReactNode;
   hint?: ReactNode;
+  /** A small badge before the label (see AgentIcon). */
+  icon?: ReactNode;
   selected?: boolean;
   disabled?: boolean;
   onSelect: () => void;
@@ -17,6 +19,7 @@ export interface DropItem {
 export interface DropGroup {
   key: string;
   heading?: ReactNode;
+  icon?: ReactNode;
   note?: ReactNode;
   items: DropItem[];
 }
@@ -25,6 +28,7 @@ export function Dropdown({
   label,
   value,
   sub,
+  icon,
   groups,
   extra,
   align = 'right',
@@ -35,6 +39,7 @@ export function Dropdown({
   value: ReactNode;
   /** Muted text after the value, e.g. the model. */
   sub?: ReactNode;
+  icon?: ReactNode;
   groups: DropGroup[];
   /** Shown under the items while open (e.g. a free-text model box). */
   extra?: (close: () => void) => ReactNode;
@@ -85,8 +90,9 @@ export function Dropdown({
     <div className={`dd ${align} ${className}`} ref={box}>
       <button ref={trigger} type="button" className="dd-trigger" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <span className="dd-value">
-          {value}
-          {sub ? <span className="dd-sub"> · {sub}</span> : null}
+          {icon}
+          <span>{value}</span>
+          {sub ? <span className="dd-sub">{sub}</span> : null}
         </span>
         <span className="dd-chev" aria-hidden="true" />
       </button>
@@ -96,7 +102,10 @@ export function Dropdown({
             <div className="dd-group" key={g.key} role="group">
               {g.heading && (
                 <div className="dd-heading">
-                  <span>{g.heading}</span>
+                  <span className={g.icon ? 'dd-head-main' : ''}>
+                    {g.icon}
+                    {g.heading}
+                  </span>
                   {g.note && <span className="dd-note">{g.note}</span>}
                 </div>
               )}
@@ -113,12 +122,13 @@ export function Dropdown({
                     close();
                   }}
                 >
-                  <span className="dd-check" aria-hidden="true">
-                    {it.selected ? '✓' : ''}
-                  </span>
+                  {it.icon}
                   <span className="dd-text">
                     <span>{it.label}</span>
                     {it.hint && <span className="dd-hint">{it.hint}</span>}
+                  </span>
+                  <span className="dd-check" aria-hidden="true">
+                    {it.selected ? '✓' : ''}
                   </span>
                 </button>
               ))}
@@ -128,6 +138,15 @@ export function Dropdown({
         </div>
       )}
     </div>
+  );
+}
+
+/** A coloured badge with the agent's initial. */
+export function AgentIcon({ kind, off }: { kind: AgentKind; off?: boolean }) {
+  return (
+    <span className={`ico ${kind}${off ? ' off' : ''}`} aria-hidden="true">
+      {kind[0].toUpperCase()}
+    </span>
   );
 }
 
@@ -176,6 +195,7 @@ export function AgentModelMenu({
         return {
           key: a.kind,
           heading: a.label,
+          icon: <AgentIcon kind={a.kind} off={!!blocked} />,
           note: blocked ?? signIn,
           items: [
             {
@@ -198,6 +218,7 @@ export function AgentModelMenu({
             return {
               key: a.kind,
               label: a.label,
+              icon: <AgentIcon kind={a.kind} off={!!blocked} />,
               hint: blocked ?? (a.loggedIn === false ? 'Sign in needed' : a.isDefault ? 'Your main agent' : undefined),
               selected: agent === a.kind,
               disabled: !!blocked,
@@ -212,6 +233,7 @@ export function AgentModelMenu({
       label={label}
       align={align}
       value={info?.label ?? agent}
+      icon={<AgentIcon kind={agent} />}
       sub={withModels ? modelLabel(info, model) : undefined}
       groups={groups}
       extra={
