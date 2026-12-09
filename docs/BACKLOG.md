@@ -163,7 +163,7 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - New issues go to the CoS as intake.
 - Record the IDs already seen in `state.json`. Never write to GitHub.
 
-## WP-15 Schedules (M6) · Ready
+## WP-15 Schedules (M6) · Done
 
 **Spec:** §4.12, US-15.
 
@@ -172,6 +172,8 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - Manage them in a small **Schedules** list in Reminders.
 - Write a tiny 5-field cron parser with tests; no dependency for it.
 - Until WP-08 lands, start runs directly; after that, send them to the CoS.
+
+**As built:** `src/core/cron.ts` (5 fields; lists, ranges, steps, names; Vixie day-matching; plain-words `describeCron`) and `src/core/schedules.ts` (`schedules.json`, entries `{ id, projectId, title, intent, cron, agent?, model?, enabled, lastRun?, lastRunId? }`). Tests: `test/schedules.test.ts`. The background process checks every 30 s and starts due runs with `source: schedule`; a missed slot fires once, and turning a paused schedule back on doesn't catch up. Windows write the file and announce it, like to-dos. Reminders has a Schedules section (presets plus custom cron, on/off switch, ▶ run now, link to the last run). Runs still start directly; WP-08 will route them to the Chief of Staff.
 
 ## WP-16 Week strip and focus blocks (M6, part 1) · Done
 

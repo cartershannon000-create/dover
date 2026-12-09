@@ -1,15 +1,25 @@
 import * as vscode from 'vscode';
 import type { Todo, TodoPatch } from '../core/todos';
-import type { RunStatus } from '../core/types';
+import type { Schedule, ScheduleInput, SchedulePatch } from '../core/schedules';
+import type { AgentKind, RunStatus } from '../core/types';
 import type { StateHub } from './hub';
 import { html } from './workspaceView';
 
 // Reminders section of the Meta-Harness side bar: local to-dos and timed reminders
 // (spec §3.3, §4.13). Calendars come later (M6).
 
+export interface ScheduleView extends Schedule {
+  /** Plain words for the cron ("Weekdays at 9:00"). */
+  when: string;
+  /** Next time it fires (enabled schedules only). */
+  next?: string;
+  lastRunStatus?: RunStatus;
+}
+
 export interface RemindersSnapshot {
   todos: (Todo & { runStatus?: RunStatus })[];
-  projects: { id: string; name: string }[];
+  projects: { id: string; name: string; agent?: AgentKind }[];
+  schedules: ScheduleView[];
   readOnly: boolean;
 }
 
@@ -19,7 +29,12 @@ export type RemindersRequest =
   | { action: 'remove'; id: string }
   /** Hand the to-do to its project's default agent as a new task. */
   | { action: 'start'; id: string }
-  | { action: 'openRun'; runId: string };
+  | { action: 'openRun'; runId: string }
+  | { action: 'addSchedule'; schedule: ScheduleInput }
+  | { action: 'updateSchedule'; id: string; patch: SchedulePatch }
+  | { action: 'removeSchedule'; id: string }
+  /** Start the schedule's task now, outside its times. */
+  | { action: 'runSchedule'; id: string };
 
 export type ToReminders = { type: 'state'; state: RemindersSnapshot } | { type: 'res'; id: number; ok: boolean; value?: unknown; error?: string };
 

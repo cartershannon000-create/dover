@@ -2,7 +2,8 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import type { Todo } from '../src/core/todos';
 import type { RunStatus } from '../src/core/types';
 import { dayKey, focusMinutes, onDay, weekDays, type Day } from '../src/core/week';
-import type { RemindersRequest, RemindersSnapshot, ToReminders } from '../src/ui/remindersView';
+import { describeCron, parseCron } from '../src/core/cron';
+import type { RemindersRequest, RemindersSnapshot, ScheduleView, ToReminders } from '../src/ui/remindersView';
 import { channel, requester, scope } from './bridge';
 import { STATUS_LOOK } from './glass';
 import { OpenRun } from './workspace';
@@ -132,6 +133,171 @@ export function RemindersApp() {
           )}
         </section>
       )}
+
+      {!selected && <Schedules schedules={s.schedules} projects={s.projects} readOnly={s.readOnly} act={act} projectName={projectName} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- schedules
+
+type Repeat = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'custom';
+
+function cronFor(repeat: Repeat, time: string, weekday: number, custom: string): string {
+  const [h, m] = (time || '09:00').split(':').map(Number);
+  switch (repeat) {
+    case 'daily':
+      return `${m} ${h} * * *`;
+    case 'weekdays':
+      return `${m} ${h} * * 1-5`;
+    case 'weekly':
+      return `${m} ${h} * * ${weekday}`;
+    case 'monthly':
+      return `${m} ${h} 1 * *`;
+    case 'custom':
+      return custom.trim();
+  }
+}
+
+function Schedules(props: {
+  schedules: ScheduleView[];
+  projects: RemindersSnapshot['projects'];
+  readOnly: boolean;
+  act: (r: RemindersRequest) => Promise<void>;
+  projectName: (id?: string) => string | undefined;
+}) {
+  const { schedules, projects, readOnly, act, projectName } = props;
+  const [adding, setAdding] = useState(false);
+  const openRun = useContext(OpenRun);
+  return (
+    <section className="group g-sched" aria-label="Schedules">
+      <div className="day-head">
+        <h3>Schedules</h3>
+        {!adding && projects.length > 0 && (
+          <button className="quiet" onClick={() => setAdding(true)}>
+            + New
+          </button>
+        )}
+      </div>
+      {adding && <ScheduleForm projects={projects} onCancel={() => setAdding(false)} onSave={(r) => act(r).then(() => setAdding(false))} />}
+      {schedules.length === 0 && !adding && (
+        <p className="empty muted">
+          {projects.length ? 'Repeat a task on a timetable, like "every weekday at 9:00, update dependencies". Runs start while Meta-Harness is open; a missed one runs once when it next opens.' : 'Add a project first; a schedule starts tasks in a project.'}
+        </p>
+      )}
+      <ul>
+        {schedules.map((sc) => {
+          const look = sc.lastRunStatus ? STATUS_LOOK[sc.lastRunStatus] : undefined;
+          return (
+            <li key={sc.id} className={`todo sched ${sc.enabled ? '' : 'off'}`}>
+              <button
+                className={`switch ${sc.enabled ? 'on' : ''}`}
+                role="switch"
+                aria-checked={sc.enabled}
+                aria-label={`${sc.enabled ? 'Pause' : 'Resume'} "${sc.title}"`}
+                title={sc.enabled ? 'On: click to pause' : 'Paused: click to turn on'}
+                onClick={() => act({ action: 'updateSchedule', id: sc.id, patch: { enabled: !sc.enabled } })}
+              >
+                <i />
+              </button>
+              <div className="todo-text">
+                <span className="todo-title">{sc.title}</span>
+                <span className="todo-meta">
+                  <span>{sc.when}</span>
+                  {projectName(sc.projectId) && <span>· {projectName(sc.projectId)}</span>}
+                  {sc.enabled && sc.next && <span>· next {formatDue(sc.next, false)}</span>}
+                  {!sc.enabled && <span>· paused</span>}
+                  {sc.lastRunId && look && (
+                    <button className="run-link" onClick={() => openRun(sc.lastRunId!)}>
+                      <span className={`dot ${look[0]}`} aria-hidden="true" /> {look[1]}
+                    </button>
+                  )}
+                </span>
+              </div>
+              <div className="todo-actions">
+                {!readOnly && (
+                  <button className="quiet start" title="Start this task now" aria-label={`Run "${sc.title}" now`} onClick={() => act({ action: 'runSchedule', id: sc.id })}>
+                    ▶
+                  </button>
+                )}
+                <button className="quiet remove" title="Delete schedule" aria-label={`Delete schedule "${sc.title}"`} onClick={() => act({ action: 'removeSchedule', id: sc.id })}>
+                  ✕
+                </button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function ScheduleForm(props: { projects: RemindersSnapshot['projects']; onCancel: () => void; onSave: (r: RemindersRequest) => Promise<void> }) {
+  const { projects } = props;
+  const [projectId, setProjectId] = useState(projects[0]?.id ?? '');
+  const [title, setTitle] = useState('');
+  const [intent, setIntent] = useState('');
+  const [repeat, setRepeat] = useState<Repeat>('weekdays');
+  const [time, setTime] = useState('09:00');
+  const [weekday, setWeekday] = useState(1);
+  const [custom, setCustom] = useState('0 9 * * 1-5');
+  const cron = cronFor(repeat, time, weekday, custom);
+  const words = describeCron(cron);
+  let cronError = '';
+  try {
+    parseCron(cron);
+  } catch (err) {
+    cronError = (err as Error).message;
+  }
+  const valid = !!projectId && !!title.trim() && !!intent.trim() && !cronError;
+  return (
+    <div className="glass sched-form">
+      <label className="field-label">Project</label>
+      <select value={projectId} onChange={(e) => setProjectId(e.target.value)}>
+        {projects.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      <label className="field-label">Title</label>
+      <input value={title} placeholder="Update dependencies" onChange={(e) => setTitle(e.target.value)} />
+      <label className="field-label">What should the agent do each time?</label>
+      <textarea rows={3} value={intent} placeholder="Update outdated npm dependencies, run the tests, and commit if they pass." onChange={(e) => setIntent(e.target.value)} />
+      <label className="field-label">When</label>
+      <div className="span">
+        <select value={repeat} aria-label="Repeat" onChange={(e) => setRepeat(e.target.value as Repeat)}>
+          <option value="daily">Every day</option>
+          <option value="weekdays">Weekdays</option>
+          <option value="weekly">Every week on…</option>
+          <option value="monthly">Monthly, on the 1st</option>
+          <option value="custom">Custom (cron)</option>
+        </select>
+        {repeat === 'weekly' && (
+          <select value={weekday} aria-label="Day" onChange={(e) => setWeekday(Number(e.target.value))}>
+            {['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((d, i) => (
+              <option key={d} value={i}>
+                {d}
+              </option>
+            ))}
+          </select>
+        )}
+        {repeat === 'custom' ? (
+          <input className="mono" value={custom} aria-label="Cron" placeholder="min hour day month weekday" onChange={(e) => setCustom(e.target.value)} />
+        ) : (
+          <input type="time" value={time} aria-label="Time" onChange={(e) => setTime(e.target.value)} />
+        )}
+      </div>
+      <p className={`small-hint ${cronError ? 'late' : 'muted'}`}>{cronError || words}</p>
+      <div className="quick-foot">
+        <span style={{ flex: 1 }} />
+        <button className="quiet" onClick={props.onCancel}>
+          Cancel
+        </button>
+        <button className="primary" disabled={!valid} onClick={() => void props.onSave({ action: 'addSchedule', schedule: { projectId, title, intent, cron } })}>
+          Add schedule
+        </button>
+      </div>
     </div>
   );
 }
@@ -499,6 +665,21 @@ const CSS = `
 .day-head button { font-size: 11.5px; padding: 2px 8px; }
 
 .kind { display: flex; gap: 4px; margin: 4px 2px 0; }
+.g-sched { margin-top: 6px; }
+.sched.off .todo-title { color: var(--lichen); }
+.switch { flex: none; width: 28px; height: 16px; padding: 0; margin-top: 2px; border-radius: 999px; border: none; background: rgba(47, 107, 79, 0.2); position: relative; }
+.switch i { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: left 0.15s; }
+.switch.on { background: var(--fern); }
+.switch.on i { left: 14px; }
+.switch:hover { background: rgba(47, 107, 79, 0.35); }
+.switch.on:hover { background: var(--fern-deep); }
+.sched-form { padding: 10px 12px; border-radius: 14px; display: flex; flex-direction: column; gap: 4px; background: var(--pane-strong); margin-bottom: 6px; }
+.sched-form .field-label { font-size: 11px; font-weight: 600; color: var(--lichen); margin-top: 4px; }
+.sched-form .span { margin: 0; }
+.sched-form .span select { flex: 1 1 0; min-width: 0; }
+.sched-form .span input { flex: 1 1 0; min-width: 0; }
+.mono { font-family: var(--mono); font-size: 12px; }
+.small-hint { margin: 2px 0 0; font-size: 11.5px; }
 .span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 2px 0; }
 .span input[type="date"] { flex: 1 1 100%; min-width: 0; }
 .span input[type="time"] { flex: 1 1 0; min-width: 0; }

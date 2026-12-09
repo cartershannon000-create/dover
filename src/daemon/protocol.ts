@@ -29,6 +29,9 @@ export function daemonSocketPath(home: string): string {
 }
 
 /** Settings a window passes to the daemon (the daemon can't read VS Code configuration). */
+/** Files every window reads and writes; a write is announced so the others re-read. */
+export type SharedFile = 'projects' | 'todos' | 'schedules';
+
 export interface DaemonSettings {
   maxRunning: number;
   maxPerProject: number;
@@ -67,7 +70,7 @@ export type ClientMessage =
   | { id: number; op: 'call'; method: SupervisorMethod; args: unknown[] }
   | { id: number; op: 'settings'; settings: DaemonSettings }
   /** Another file was changed by this window: re-read it, and tell the other windows. */
-  | { id: number; op: 'changed'; what: 'projects' | 'todos' }
+  | { id: number; op: 'changed'; what: SharedFile }
   /** This window gained or lost focus: reminders go to the focused window. */
   | { id: number; op: 'focus'; focused: boolean }
   /** The daemon's code was rebuilt: restart as soon as no agent is working. */
@@ -86,7 +89,7 @@ export type DaemonMessage =
   | { id: number; ok: false; error: string }
   | { event: 'runs'; runs: RunRecord[]; paused: boolean }
   | { event: 'harness'; runId: string; ev: HarnessEvent }
-  | { event: 'changed'; what: 'projects' | 'todos' }
+  | { event: 'changed'; what: SharedFile }
   /** Show this reminder now (sent to the most recently focused window only). */
   | { event: 'reminder'; todoId: string; missed: boolean }
   | { event: 'bye'; reason: string };

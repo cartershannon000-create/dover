@@ -3,7 +3,7 @@ import * as net from 'net';
 import type { CreateRunInput, FinishCheck, Supervisor } from '../core/supervisor';
 import type { BranchSummary, PrInfo } from '../core/finish';
 import { ACTIVE_STATUSES, RunRecord } from '../core/types';
-import { ClientMessage, DaemonMessage, DaemonSettings, HelloReply, PROTOCOL, SupervisorMethod, onLines, sendLine } from './protocol';
+import { ClientMessage, DaemonMessage, DaemonSettings, HelloReply, PROTOCOL, SharedFile, SupervisorMethod, onLines, sendLine } from './protocol';
 
 type Ret<M extends SupervisorMethod> = Awaited<ReturnType<Supervisor[M]>>;
 type Args<M extends SupervisorMethod> = Parameters<Supervisor[M]>;
@@ -80,7 +80,7 @@ export class RemoteSupervisor extends EventEmitter {
   exitInteractive = (runId: string) => this.call('exitInteractive', runId);
 
   /** This window wrote projects.json or todos.json; the daemon and the other windows re-read it. */
-  notifyChanged(what: 'projects' | 'todos'): Promise<unknown> {
+  notifyChanged(what: SharedFile): Promise<unknown> {
     return this.request({ op: 'changed', what });
   }
 

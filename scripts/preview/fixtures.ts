@@ -147,6 +147,10 @@ const OVERVIEW: ProjectOverview = {
 const REMINDERS: RemindersSnapshot = {
   readOnly: false,
   projects: PROJECT_CHOICES,
+  schedules: [
+    { id: 's1', projectId: 'p1', title: 'Update dependencies', intent: 'Update outdated npm dependencies, run the tests, commit if they pass.', cron: '0 9 * * 1-5', when: 'Weekdays at 9:00', enabled: true, createdAt: iso(-7 * 24 * HOUR), next: iso(13 * HOUR), lastRun: iso(-11 * HOUR), lastRunId: 'd', lastRunStatus: 'done' },
+    { id: 's2', projectId: 'p2', title: 'Triage flaky tests', intent: 'Find tests that failed intermittently this week and fix or quarantine them.', cron: '0 16 * * 5', when: 'Every Friday at 16:00', enabled: false, createdAt: iso(-7 * 24 * HOUR) },
+  ],
   todos: [
     { id: '1', text: 'Check the webhook retry PR before standup', projectId: 'p1', due: iso(-25 * MIN), done: false, createdAt: iso(-HOUR) },
     { id: '2', text: 'Ask about the pg upgrade window', due: iso(2 * HOUR), done: false, createdAt: iso(-HOUR) },
@@ -186,6 +190,6 @@ export const SCENARIOS: Scenario[] = [
   { name: 'sidebar-reminders', page: 'reminders', surface: 'view', width: 340, height: 900, reminders: rem(REMINDERS) },
   { name: 'empty-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE) },
   { name: 'empty-chat', page: 'chat', surface: 'docked', width: 340, height: 600, chat: [{ ...choices, runs: [] }, { type: 'empty' }] },
-  { name: 'empty-reminders', page: 'reminders', surface: 'view', width: 340, height: 600, reminders: rem({ ...REMINDERS, todos: [] }) },
+  { name: 'empty-reminders', page: 'reminders', surface: 'view', width: 340, height: 600, reminders: rem({ ...REMINDERS, todos: [], schedules: [] }) },
   { name: 'connecting-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws({ ...WORKSPACE, agents: null, readOnly: true }) },
 ];

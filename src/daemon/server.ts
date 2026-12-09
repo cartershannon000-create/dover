@@ -4,12 +4,14 @@ import type { ProjectRegistry } from '../core/registry';
 import type { Supervisor } from '../core/supervisor';
 import type { TodoStore } from '../core/todos';
 import { ACTIVE_STATUSES } from '../core/types';
-import { ClientMessage, DaemonMessage, DaemonSettings, HelloReply, METHODS, PROTOCOL, SupervisorMethod, onLines, sendLine } from './protocol';
+import type { ScheduleStore } from '../core/schedules';
+import { ClientMessage, DaemonMessage, DaemonSettings, HelloReply, METHODS, PROTOCOL, SharedFile, SupervisorMethod, onLines, sendLine } from './protocol';
 
 export interface DaemonServerDeps {
   sup: Supervisor;
   registry: ProjectRegistry;
   todos: TodoStore;
+  schedules?: ScheduleStore;
   build?: string;
   log: (m: string) => void;
   /** A window sent its settings (the first hello, or a configuration change). */
@@ -77,7 +79,7 @@ export class DaemonServer {
   }
 
   /** Something on disk changed under the daemon's own hand (e.g. reminders marked shown). */
-  notifyChanged(what: 'projects' | 'todos'): void {
+  notifyChanged(what: SharedFile): void {
     this.broadcast({ event: 'changed', what });
   }
 
@@ -138,7 +140,8 @@ export class DaemonServer {
           return reply({ id: m.id, ok: true });
         case 'changed':
           if (m.what === 'projects') this.deps.registry.reload();
-          else this.deps.todos.reload();
+          else if (m.what === 'todos') this.deps.todos.reload();
+          else this.deps.schedules?.reload();
           this.broadcast({ event: 'changed', what: m.what }, sock);
           if (m.what === 'todos') this.deliverReminders();
           return reply({ id: m.id, ok: true });

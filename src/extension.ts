@@ -10,7 +10,8 @@ import { HarnessPaths, repoPaths } from './core/paths';
 import { CONTEXT_TEMPLATE, ProjectRegistry } from './core/registry';
 import { AuditLog } from './core/state';
 import { RemoteSupervisor } from './daemon/client';
-import { DaemonSettings, daemonSocketPath, fileHash } from './daemon/protocol';
+import { DaemonSettings, SharedFile, daemonSocketPath, fileHash } from './daemon/protocol';
+import { describeCron } from './core/cron';
 import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, Project, RunRecord } from './core/types';
 import { ChatPanels } from './ui/chatPanel';
 import { registerGitContent } from './ui/diffReview';
@@ -19,6 +20,7 @@ import { startLiveReload } from './ui/liveReload';
 import { RemindersRequest, RemindersView } from './ui/remindersView';
 import { AppPanels } from './ui/appPanel';
 import { Port, StateHub } from './ui/hub';
+import { ScheduleStore } from './core/schedules';
 import { TodoStore } from './core/todos';
 import { AgentInfo, KNOWN_MODELS, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
 
@@ -33,6 +35,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const registry = new ProjectRegistry(paths);
   const audit = new AuditLog(paths);
   const todos = new TodoStore(paths);
+  const schedules = new ScheduleStore(paths);
 
   const adapters = createAdapters((kind) => ({
     path: cfg().get<string>(`agents.${kind}.path`) || undefined,
@@ -81,7 +84,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   // This window's own writes reach the daemon and the other windows; theirs reach us.
   registry.on('saved', () => void sup.notifyChanged('projects').catch(() => undefined));
   todos.on('saved', () => void sup.notifyChanged('todos').catch(() => undefined));
-  sup.on('changed', (what: 'projects' | 'todos') => (what === 'projects' ? registry.reloadIfChanged() : todos.reloadIfChanged()));
+  schedules.on('saved', () => void sup.notifyChanged('schedules').catch(() => undefined));
+  sup.on('changed', (what: SharedFile) => (what === 'projects' ? registry : what === 'todos' ? todos : schedules).reloadIfChanged());
   ctx.subscriptions.push(
     vscode.window.onDidChangeWindowState((w) => sup.setFocused(w.focused)),
     vscode.workspace.onDidChangeConfiguration((e) => {
@@ -173,7 +177,13 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const remindersHub = new StateHub<RemindersRequest>(
     () => ({
       todos: todos.list().map((t) => ({ ...t, runStatus: t.runId ? sup.get(t.runId)?.status : undefined })),
-      projects: registry.list().map((p) => ({ id: p.id, name: p.name })),
+      projects: registry.list().map((p) => ({ id: p.id, name: p.name, agent: p.defaultAgent })),
+      schedules: schedules.list().map((s) => ({
+        ...s,
+        when: describeCron(s.cron),
+        next: s.enabled ? schedules.next(s)?.toISOString() : undefined,
+        lastRunStatus: s.lastRunId ? sup.get(s.lastRunId)?.status : undefined,
+      })),
       readOnly: !sup.connected,
     }),
     (r) => handleReminders(r),
@@ -182,6 +192,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(RemindersView.id, reminders, { webviewOptions: { retainContextWhenHidden: true } }));
   const updateReminderBadge = () => reminders.setBadge(todos.list().filter((t) => !t.done && t.due && Date.parse(t.due) <= Date.now()).length);
   todos.on('change', () => (remindersHub.refresh(), updateReminderBadge()));
+  schedules.on('change', () => remindersHub.refresh());
   registry.on('change', () => remindersHub.refresh());
   sup.on('change', () => remindersHub.refresh());
 
@@ -292,6 +303,19 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         return startTodo(r.id);
       case 'openRun':
         return panels.open(r.runId);
+      case 'addSchedule':
+        return schedules.add({ ...r.schedule, model: r.schedule.model || undefined });
+      case 'updateSchedule':
+        return schedules.update(r.id, r.patch);
+      case 'removeSchedule':
+        return schedules.remove(r.id);
+      case 'runSchedule': {
+        const s = schedules.get(r.id);
+        if (!s) throw new Error('That schedule no longer exists.');
+        const run = await sup.createRun({ projectId: s.projectId, title: s.title, prompt: s.intent, agent: s.agent, model: s.model, source: 'schedule', sourceRef: s.id });
+        schedules.markRun(s.id, run.runId);
+        return run.runId;
+      }
     }
   };
 
@@ -330,7 +354,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     }, 400);
   });
   // Backstop for a lost daemon connection; normally the daemon announces changes.
-  const reminderTimer = setInterval(() => (registry.reloadIfChanged(), todos.reloadIfChanged(), updateReminderBadge()), 30_000);
+  const reminderTimer = setInterval(() => (registry.reloadIfChanged(), todos.reloadIfChanged(), schedules.reloadIfChanged(), remindersHub.refresh(), updateReminderBadge()), 30_000);
   ctx.subscriptions.push({ dispose: () => clearInterval(reminderTimer) });
 
   const handleWorkspace = async (r: WorkspaceRequest, from?: Port): Promise<unknown> => {

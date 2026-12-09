@@ -6,6 +6,7 @@ import { HarnessPaths } from '../core/paths';
 import { ProjectRegistry } from '../core/registry';
 import { AuditLog, StateStore } from '../core/state';
 import { Supervisor } from '../core/supervisor';
+import { ScheduleStore } from '../core/schedules';
 import { Summarizer } from '../core/summarizer';
 import { TodoStore } from '../core/todos';
 import { AgentKind } from '../core/types';
@@ -38,6 +39,7 @@ async function main(): Promise<void> {
   const registry = new ProjectRegistry(paths);
   const state = new StateStore(paths);
   const todos = new TodoStore(paths);
+  const schedules = new ScheduleStore(paths);
   const adapters = createAdapters((kind) => settings.agents[kind] ?? {});
   const sup = new Supervisor({ paths, registry, state, audit: new AuditLog(paths), adapters, settings: () => settings, log });
 
@@ -62,6 +64,7 @@ async function main(): Promise<void> {
     sup,
     registry,
     todos,
+    schedules,
     build,
     log,
     onSettings: (s) => {
@@ -108,12 +111,42 @@ async function main(): Promise<void> {
     watchFile(todos.file, () => {
       if (todos.reloadIfChanged()) (log('todos.json changed on disk'), server.notifyChanged('todos'), server.onTick());
     }),
+    watchFile(schedules.file, () => {
+      if (schedules.reloadIfChanged()) (log('schedules.json changed on disk'), server.notifyChanged('schedules'), fireSchedules());
+    }),
   ];
+
+  // Schedules (spec §4.12): start each due schedule's run, once, then record it. Until the Chief
+  // of Staff exists (WP-08) the run starts directly, through the same caps and queue as any run.
+  function fireSchedules(): void {
+    const due = schedules.due();
+    for (const s of due) {
+      const project = registry.get(s.projectId);
+      if (!project) {
+        schedules.markRun(s.id);
+        log(`schedule ${s.id}: project ${s.projectId} is gone; skipped`);
+        continue;
+      }
+      schedules.markRun(s.id); // first, so a failing start can't fire again every tick
+      sup
+        .createRun({ projectId: s.projectId, title: s.title, prompt: s.intent, agent: s.agent, model: s.model, source: 'schedule', sourceRef: s.id })
+        .then((run) => {
+          schedules.markRun(s.id, run.runId, schedules.get(s.id)?.lastRun);
+          log(`schedule "${s.title}" started ${run.runId}`);
+          server.notifyChanged('schedules');
+        })
+        .catch((err) => log(`schedule "${s.title}" couldn't start: ${(err as Error).message}`));
+    }
+    if (due.length) server.notifyChanged('schedules');
+  }
+  fireSchedules();
+  const scheduleTimer = setInterval(fireSchedules, 30_000);
 
   const stop = (sig: string) => () => {
     log(`${sig}: stopping agents (they resume when the daemon next starts)`);
     sup.shutdown();
     unwatch.forEach((u) => u());
+    clearInterval(scheduleTimer);
     server.close();
     lock.release();
     process.exit(0);
