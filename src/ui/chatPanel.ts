@@ -1,4 +1,6 @@
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as path from 'path';
 import { AdapterRegistry } from '../adapters';
 import { ProjectRegistry } from '../core/registry';
 import type { RemoteSupervisor } from '../daemon/client';
@@ -49,7 +51,9 @@ export type FromWebview =
   | { type: 'newTask'; text: string }
   | { type: 'projectAction'; action: 'editNotes' | 'openFolder' }
   /** A finished task: open its raw transcript.jsonl or its result packet. */
-  | { type: 'openFile'; which: 'transcript' | 'result' };
+  | { type: 'openFile'; which: 'transcript' | 'result' }
+  /** A link in a reply: web links open in the browser, paths open in an editor. */
+  | { type: 'openLink'; href: string };
 
 /** One entry in the docked chat's task picker. */
 export interface RunChoice {
@@ -343,6 +347,8 @@ export class ChatPanels implements vscode.WebviewViewProvider {
         case 'popOutRun':
           this.popOut(msg.runId);
           return;
+        case 'openLink':
+          return this.openLink(msg.href, surface.runId ? this.findRun(surface.runId) : undefined, surface.projectId);
         default:
           if (surface.cos && msg.type === 'send') {
             if (msg.text.trim()) await this.sup.cos('send', msg.text.trim());
@@ -379,6 +385,8 @@ export class ChatPanels implements vscode.WebviewViewProvider {
         return;
       case 'openFile':
         return this.openFile(runId, msg.which);
+      case 'openLink':
+        return this.openLink(msg.href, this.findRun(runId));
       case 'approve':
         await this.sup.answerApproval(runId, msg.id, msg.decision, msg.message);
         return;
@@ -414,6 +422,28 @@ export class ChatPanels implements vscode.WebviewViewProvider {
       this.projectTimer = undefined;
       for (const s of this.surfaces) if (s.projectId) void this.postProject(s);
     }, 400);
+  }
+
+  /**
+   * Open a link from a reply. Web and mail links go to the browser; anything else is taken as a
+   * file path (an optional #L12 or :12 line is dropped), relative to the task's worktree, else its
+   * project. Paths that don't exist are ignored rather than guessed at.
+   */
+  private async openLink(href: string, run?: RunRecord, projectId?: string): Promise<void> {
+    if (/^(https?|mailto):/i.test(href)) return void vscode.env.openExternal(vscode.Uri.parse(href));
+    if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^[a-z]:[\\/]/i.test(href) && !/^file:/i.test(href)) return;
+    let raw = href.replace(/^file:\/\//i, '');
+    try {
+      raw = decodeURIComponent(raw);
+    } catch {
+      // not %-encoded; use as is
+    }
+    raw = raw.replace(/(#L?\d+.*|:\d+(:\d+)?)$/, '');
+    const project = this.registry.get(run?.projectId ?? projectId ?? '');
+    const bases = [run && !run.worktreeRemoved ? run.worktree : undefined, project?.repoPath].filter((b): b is string => !!b);
+    const candidates = path.isAbsolute(raw) ? [raw] : bases.map((b) => path.join(b, raw));
+    const hit = candidates.find((c) => fs.existsSync(c));
+    if (hit) await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(hit));
   }
 
   /** A run the supervisor knows, or a finished one found only in a project's session folders (History). */

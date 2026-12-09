@@ -274,7 +274,7 @@ Packaging was checked in a scratch copy (310 KB VSIX). The first Windows CI run 
 
 The owner's wish list after using the D27 look. Suggested order: WP-20 → WP-21 → WP-22 → WP-25 → WP-27 → WP-24 → WP-23 → WP-26.
 
-## WP-20 Format agent replies properly · Ready
+## WP-20 Format agent replies properly · Done
 
 **Why:** replies look off. `Markdown` in `webview/chat.tsx` is hand-rolled "just enough Markdown for project notes". It handles headings, flat lists, fenced code, tables, `code` and **bold** only.
 
@@ -291,6 +291,14 @@ The owner's wish list after using the D27 look. Suggested order: WP-20 → WP-21
 - Use the same renderer for `CONTEXT.md` notes and result summaries.
 
 **Done when:** a preview fixture holding every element above renders cleanly at 340 px and 1400 px, and the renderer has unit tests (one per element, plus a sanitizing test with `<script>` and `javascript:` links).
+
+**As built:** `webview/markdown.tsx` tokenizes with `marked` (GFM) and draws every token as a React element, so reply HTML never reaches the page (raw HTML shows as text, and `javascript:`/`data:` links become plain text). Links post `openLink`: web links open in the browser, and paths open in an editor, resolved against the task's worktree and then its project (`ChatPanels.openLink`). It is used for replies, the Chief of Staff and project notes. Other chat changes made alongside, at the owner's request:
+- Chat headers are a slim flat bar with a hairline, not a floating card, so replies no longer scroll "behind the box".
+- The Chief of Staff header is one line: mark, name, status, Stop/New.
+- The docked chat's task picker is a `Dropdown`, not a native select.
+- Tool calls are Claude Code-style rows: a status dot, the tool and its argument, and the first line of output under ⎿ (click for the full input and output).
+
+Tests: `test/markdown.test.tsx`. Previews: `sidebar-chat-markdown`, `panel-chat-markdown`.
 
 ## WP-21 Reference files in chat (@-mentions) · Ready
 
@@ -371,7 +379,7 @@ The owner's wish list after using the D27 look. Suggested order: WP-20 → WP-21
 **Build:**
 - One surface per pane. Projects become sections on the pane's own glass, separated by hairlines or 12 px gaps, with no shadow and no second slab. Keep a subtle hover and the zebra rows.
 - Tighter project header: name, then one muted line (agent · finish mode · path), and the ⋯ menu.
-- The Chief of Staff entry becomes a slim row: mark, name, status, and an open count as a pill. It is not a card.
+- ~~The Chief of Staff entry becomes a slim row: mark, name, status, and an open count as a pill. It is not a card.~~ Done with WP-20 (placeholder ✦ mark until WP-26).
 - The side-bar Workspace, where there is no outer pane, keeps light cards: 1 px rim, no drop shadow.
 - Recheck spacing at 340 px, 900 px and 1400 px, and the empty and connecting states.
 

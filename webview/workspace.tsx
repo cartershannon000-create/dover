@@ -100,18 +100,22 @@ function CosEntry({ cos }: { cos?: WorkspaceSnapshot['cos'] }) {
   const openCos = useContext(OpenCos);
   const running = cos?.status === 'running';
   return (
-    <button className="cos-entry glass" onClick={openCos} title="Ask for work across your projects">
+    <button className="cos-entry" onClick={openCos} title="Ask for work across your projects: it plans, then starts the agents">
+      <span className="ico cos" aria-hidden="true">
+        ✦
+      </span>
       <span className="cos-name">Chief of Staff</span>
-      <span className="muted cos-line">
-        {running ? (
-          <>
-            <span className="dot live" aria-hidden="true" /> Working…
-          </>
-        ) : cos?.dispatched ? (
-          `${cos.dispatched} task${cos.dispatched === 1 ? '' : 's'} started for you · open`
-        ) : (
-          'Say what you need; it plans and starts the agents'
-        )}
+      {running ? (
+        <span className="cos-state live-word">
+          <span className="dot live" aria-hidden="true" /> Working
+        </span>
+      ) : cos?.dispatched ? (
+        <span className="cos-count" title={`${cos.dispatched} task${cos.dispatched === 1 ? '' : 's'} it started are still open`}>
+          {cos.dispatched} open
+        </span>
+      ) : null}
+      <span className="cos-go" aria-hidden="true">
+        ›
       </span>
     </button>
   );
@@ -606,10 +610,11 @@ const CSS = `
 .step { flex: none; padding: 3px 11px; font-size: 12px; }
 .empty-runs { margin: 10px 2px 6px; }
 .finished-toggle { font-size: 11.5px; margin: 0 0 2px; }
-.cos-entry { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 10px 14px; border-radius: var(--radius); font-weight: 400; }
-.cos-entry:hover { background: var(--pane-strong); }
-.cos-name { font-family: var(--display); font-size: 16px; letter-spacing: -0.01em; color: var(--moss); }
-.cos-line { font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
+.cos-entry { width: 100%; display: flex; align-items: center; gap: 9px; text-align: left; padding: 7px 10px; border-radius: 12px; font-weight: 400; }
+.cos-name { flex: 1; min-width: 0; font-weight: 500; color: var(--moss); }
+.cos-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.cos-count { font-size: 11.5px; color: var(--lichen); background: rgba(0, 0, 0, 0.05); border-radius: 999px; padding: 0 8px; line-height: 19px; }
+.cos-go { color: var(--faint); font-size: 16px; line-height: 1; }
 button { white-space: nowrap; }
 
 .new-task { margin-top: 10px; padding: 10px 0 2px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }

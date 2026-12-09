@@ -114,6 +114,47 @@ const EVENTS: HarnessEvent[] = [
   ev({ t: 'usage', inputTokens: 18234, outputTokens: 1290, costUsd: 0.0412 }),
 ];
 
+// A reply that uses every Markdown element the chat renders (WP-20).
+const RICH_REPLY = [
+  '## Summary',
+  '',
+  'Refresh is now **single-flight**: concurrent callers share one request. See [session.ts](src/auth/session.ts) and the [RFC](https://datatracker.ietf.org/doc/html/rfc6749#section-6).',
+  '',
+  '### What changed',
+  '',
+  '1. `AuthSession.refresh()` keeps the in-flight promise',
+  '   - cleared in `finally`, so a failure can be retried',
+  '   - callers never see a *stale* token',
+  '2. The HTTP client awaits it before retrying',
+  '3. ~~Retry loop in `client.ts`~~ removed; it was the cause',
+  '',
+  '> The old loop retried on every 401, which is how two refreshes raced.',
+  '',
+  '| Test | Before | After |',
+  '|---|---|---|',
+  '| `auth.refresh.concurrent` | fails | passes |',
+  '| `auth.refresh.expired` | passes | passes |',
+  '',
+  '- [x] Single-flight refresh',
+  '- [x] Regression test',
+  '- [ ] Update the changelog',
+  '',
+  '```bash',
+  'npm test -- auth',
+  '```',
+  '',
+  '---',
+  '',
+  'Ready for review.',
+].join('\n');
+
+const RICH_EVENTS: HarnessEvent[] = [
+  ...EVENTS.slice(0, -1),
+  ev({ t: 'tool_result', id: 't3', ok: true, output: ' PASS  test/auth.test.ts (12 tests)\n Tests: 12 passed\n Time: 1.9 s' }),
+  ev({ t: 'text', role: 'assistant', text: RICH_REPLY }),
+  ev({ t: 'usage', inputTokens: 24120, outputTokens: 2210, costUsd: 0.0588 }),
+];
+
 const CHOICES: RunChoice[] = [
   { runId: 'a', label: 'api-core · Fix token refresh race', status: 'running' },
   { runId: 'b', label: 'api-core · Add retry to webhook sender', status: 'review' },
@@ -126,6 +167,7 @@ const PROJECT_CHOICES = [
 
 const choices: ToWebview = { type: 'choices', runs: CHOICES, projects: PROJECT_CHOICES };
 const runChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[0], events: EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false }];
+const richChat: ToWebview[] = [choices, { type: 'init', run: { ...API_RUNS[0], status: 'idle' }, events: RICH_EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false }];
 const approvalChat: ToWebview[] = [
   choices,
   {
@@ -245,6 +287,8 @@ export const SCENARIOS: Scenario[] = [
   { ...tab('tab-project-tall', 1100, [choices, { type: 'project', info: OVERVIEW }]), height: 1500 },
   { name: 'sidebar-workspace', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE) },
   { name: 'sidebar-chat', page: 'chat', surface: 'docked', width: 340, height: 900, chat: runChat },
+  { name: 'sidebar-chat-markdown', page: 'chat', surface: 'docked', width: 340, height: 1500, chat: richChat },
+  { name: 'panel-chat-markdown', page: 'chat', surface: 'panel', width: 900, height: 1300, chat: richChat },
   { name: 'sidebar-chat-approval', page: 'chat', surface: 'docked', width: 340, height: 900, chat: approvalChat },
   { name: 'sidebar-chat-approval-bash', page: 'chat', surface: 'docked', width: 340, height: 900, chat: approvalBashChat },
   { name: 'sidebar-chat-finished', page: 'chat', surface: 'docked', width: 340, height: 900, chat: finishedChat },

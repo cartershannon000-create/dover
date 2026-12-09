@@ -152,6 +152,7 @@ label.field-label { display: block; font-size: 12px; font-weight: 500; color: va
 .ico.copilot { background: linear-gradient(160deg, #b47be8, #7d45c4); }
 .ico.local { background: linear-gradient(160deg, #6fa8e8, #3f78c4); }
 .ico.pr { background: linear-gradient(160deg, #8f8fe8, #5d5dc4); }
+.ico.cos { border-radius: 6px; background: linear-gradient(160deg, #3a3a3e, #111); font-size: 10px; }
 .ico.off { opacity: 0.45; }
 
 /* Pills and tags. */

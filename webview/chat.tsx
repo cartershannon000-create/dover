@@ -6,8 +6,11 @@ import type { ProjectOverview } from '../src/core/projectInfo';
 import type { HarnessEvent, RunRecord, RunStatus } from '../src/core/types';
 import { channel } from './bridge';
 import { STATUS_LOOK, OUTCOME_WORD } from './glass';
+import { Markdown } from './markdown';
+import { Dropdown, type DropGroup } from './menu';
 
 const ch = channel<ToWebview, FromWebview>('chat');
+const openLink = (href: string) => ch.post({ type: 'openLink', href });
 
 /** Show another task in this page's Chat (docked surfaces only). */
 export const selectRun = (runId: string) => ch.post({ type: 'select', runId });
@@ -153,22 +156,25 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
 
   return (
     <div className="chat">
-      <header className="glass">
-        {docked ? (
-          <div className="docked-top">
+      <header className="bar">
+        <div className="bar-row">
+          {docked ? (
             <Picker choices={choices} projects={projects} current={run} />
-            <button className="quiet" title="Open this chat in an editor tab" aria-label="Open in editor" onClick={() => ch.post({ type: 'popOut' })}>
+          ) : (
+            <div className="title">
+              <span className="packet">{run.packetId}</span> {run.title}
+            </div>
+          )}
+          <span className="bar-spacer" />
+          {docked && (
+            <button className="quiet small" title="Open this chat in an editor tab" aria-label="Open in editor" onClick={() => ch.post({ type: 'popOut' })}>
               ↗
             </button>
-          </div>
-        ) : (
-          <div className="title">
-            <span className="packet">{run.packetId}</span> {run.title}
-          </div>
-        )}
+          )}
+        </div>
         <div className="sub">
           {meta.projectName} · {meta.agentLabel}
-          {run.model ? ` ${run.model}` : ''} · <code>{run.branch}</code>
+          {run.model ? ` · ${run.model}` : ''} · <code>{run.branch}</code>
         </div>
         <div className="actions">
           <span className="status">
@@ -246,41 +252,38 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
 /** Docked only: switch what the Chat shows: a task, or a project's overview (`p:<id>`). */
 function Picker({ choices, projects, current, currentProject, currentCos }: { choices: RunChoice[]; projects: Projects; current?: RunRecord; currentProject?: string; currentCos?: boolean }) {
   const list = current && !choices.some((c) => c.runId === current.runId) ? [{ runId: current.runId, label: current.title, status: current.status }, ...choices] : choices;
-  const value = currentCos ? 'cos' : currentProject ? `p:${currentProject}` : (current?.runId ?? '');
+  const title = currentCos ? 'Chief of Staff' : currentProject ? (projects.find((p) => p.id === currentProject)?.name ?? 'Project') : (current?.title ?? 'Choose a task or project…');
+  const groups: DropGroup[] = [
+    { key: 'cos', items: [{ key: 'cos', label: 'Chief of Staff', icon: <CosMark />, selected: !!currentCos, onSelect: () => ch.post({ type: 'showCos' }) }] },
+  ];
+  if (list.length)
+    groups.push({
+      key: 'tasks',
+      heading: 'Tasks',
+      items: list.map((c) => ({
+        key: c.runId,
+        label: c.label,
+        icon: <span className={`dot ${STATUS_LOOK[c.status]?.[0] ?? ''}`} aria-hidden="true" />,
+        hint: STATUS_LOOK[c.status]?.[1],
+        selected: current?.runId === c.runId,
+        onSelect: () => ch.post({ type: 'select', runId: c.runId }),
+      })),
+    });
+  if (projects.length)
+    groups.push({
+      key: 'projects',
+      heading: 'Projects',
+      items: projects.map((p) => ({ key: p.id, label: p.name, hint: 'Overview', selected: currentProject === p.id, onSelect: () => ch.post({ type: 'showProject', projectId: p.id }) })),
+    });
+  return <Dropdown label="Show" className="title-dd" align="left" value={title} icon={currentCos ? <CosMark /> : undefined} groups={groups} />;
+}
+
+/** The Chief of Staff's mark (a placeholder until WP-26 brings the real one). */
+export function CosMark() {
   return (
-    <select
-      className="picker"
-      aria-label="Show"
-      value={value}
-      onChange={(e) => {
-        const v = e.target.value;
-        if (!v) return;
-        if (v === 'cos') ch.post({ type: 'showCos' });
-        else if (v.startsWith('p:')) ch.post({ type: 'showProject', projectId: v.slice(2) });
-        else ch.post({ type: 'select', runId: v });
-      }}
-    >
-      {!value && <option value="">Choose a task or project…</option>}
-      <option value="cos">Chief of Staff</option>
-      {list.length > 0 && (
-        <optgroup label="Tasks">
-          {list.map((c) => (
-            <option key={c.runId} value={c.runId}>
-              {c.label}
-            </option>
-          ))}
-        </optgroup>
-      )}
-      {projects.length > 0 && (
-        <optgroup label="Projects">
-          {projects.map((p) => (
-            <option key={p.id} value={`p:${p.id}`}>
-              {p.name} · overview
-            </option>
-          ))}
-        </optgroup>
-      )}
-    </select>
+    <span className="ico cos" aria-hidden="true">
+      ✦
+    </span>
   );
 }
 
@@ -406,30 +409,28 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
 
   return (
     <div className="chat cos">
-      <header className="glass">
-        {docked ? (
-          <div className="docked-top">
+      <header className="bar">
+        <div className="bar-row">
+          {docked ? (
             <Picker choices={choices} projects={projects} currentCos />
-          </div>
-        ) : (
-          <div className="title">Chief of Staff</div>
-        )}
-        <div className="sub">
-          {agentLabel} · today's conversation · sees your projects only through Meta-Harness
-        </div>
-        <div className="actions">
+          ) : (
+            <div className="title" title={`${agentLabel} · today's conversation · sees your projects only through Meta-Harness`}>
+              <CosMark /> Chief of Staff
+            </div>
+          )}
           <span className="status">
             <span className={`dot ${running ? 'live' : 'idle'}`} aria-hidden="true" />
             {running ? 'Working' : 'Ready'}
           </span>
+          <span className="bar-spacer" />
           {running && (
-            <button className="primary" onClick={() => ch.post({ type: 'cosAction', action: 'interrupt' })}>
+            <button className="primary small" onClick={() => ch.post({ type: 'cosAction', action: 'interrupt' })}>
               Stop
             </button>
           )}
           {!running && state.events.length > 0 && (
-            <button title="Start a fresh conversation; today's stays in the history" onClick={() => ch.post({ type: 'cosAction', action: 'newSession' })}>
-              New conversation
+            <button className="quiet small" title="Start a fresh conversation; today's stays in the history" onClick={() => ch.post({ type: 'cosAction', action: 'newSession' })}>
+              New
             </button>
           )}
         </div>
@@ -556,8 +557,8 @@ function ProjectView({ info, choices, projects, draft, setDraft }: { info: Proje
   const g = info.git;
   return (
     <div className="chat project-view">
-      <header className="glass">
-        <div className="docked-top">
+      <header className="bar">
+        <div className="bar-row">
           <Picker choices={choices} projects={projects} currentProject={info.id} />
         </div>
         <div className="sub mono" title={info.repoPath}>
@@ -619,7 +620,7 @@ function ProjectView({ info, choices, projects, draft, setDraft }: { info: Proje
             <h3>Project notes</h3>
             {info.context ? (
               <div className="notes">
-                <Markdown text={info.context} />
+                <Markdown text={info.context} onLink={openLink} />
               </div>
             ) : (
               <p className="muted">
@@ -670,100 +671,6 @@ function ProjectView({ info, choices, projects, draft, setDraft }: { info: Proje
         </div>
       </footer>
     </div>
-  );
-}
-
-/** Just enough Markdown for project notes: headings, lists, code blocks, paragraphs, `code`, **bold**. */
-function Markdown({ text }: { text: string }) {
-  const blocks: JSX.Element[] = [];
-  const lines = text.replace(/<!--[\s\S]*?-->/g, '').split('\n');
-  let i = 0;
-  let key = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (/^```/.test(line)) {
-      const code: string[] = [];
-      for (i++; i < lines.length && !/^```/.test(lines[i]); i++) code.push(lines[i]);
-      i++;
-      blocks.push(<pre key={key++}>{code.join('\n')}</pre>);
-    } else if (/^\s*\|.*\|\s*$/.test(line)) {
-      const rows: string[][] = [];
-      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]); i++) {
-        if (/^\s*\|[\s:|-]+\|\s*$/.test(lines[i])) continue; // the |---|---| rule
-        rows.push(lines[i].trim().slice(1, -1).split('|').map((c) => c.trim()));
-      }
-      const [head, ...body] = rows;
-      blocks.push(
-        <div className="md-table" key={key++}>
-          <table>
-            <thead>
-              <tr>
-                {head.map((c, n) => (
-                  <th key={n}>
-                    <Inline text={c} />
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {body.map((r, n) => (
-                <tr key={n}>
-                  {r.map((c, m) => (
-                    <td key={m}>
-                      <Inline text={c} />
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      );
-    } else if (/^#{1,6}\s/.test(line)) {
-      const level = line.match(/^#+/)![0].length;
-      const content = <Inline text={line.replace(/^#+\s*/, '')} />;
-      blocks.push(level <= 2 ? <h4 key={key++}>{content}</h4> : <h5 key={key++}>{content}</h5>);
-      i++;
-    } else if (/^\s*([-*]|\d+\.)\s/.test(line)) {
-      const items: string[] = [];
-      for (; i < lines.length && /^\s*([-*]|\d+\.)\s/.test(lines[i]); i++) items.push(lines[i].replace(/^\s*([-*]|\d+\.)\s/, ''));
-      blocks.push(
-        <ul key={key++}>
-          {items.map((it, n) => (
-            <li key={n}>
-              <Inline text={it} />
-            </li>
-          ))}
-        </ul>,
-      );
-    } else if (!line.trim()) {
-      i++;
-    } else {
-      const para: string[] = [];
-      for (; i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|\s*([-*]|\d+\.)\s|\s*\|.*\|\s*$)/.test(lines[i]); i++) para.push(lines[i]);
-      blocks.push(
-        <p key={key++}>
-          <Inline text={para.join(' ')} />
-        </p>,
-      );
-    }
-  }
-  return <>{blocks}</>;
-}
-
-function Inline({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/(`[^`]+`|\*\*[^*]+\*\*)/).map((s, n) =>
-        s.startsWith('`') && s.endsWith('`') && s.length > 2 ? (
-          <code key={n}>{s.slice(1, -1)}</code>
-        ) : s.startsWith('**') && s.endsWith('**') && s.length > 4 ? (
-          <strong key={n}>{s.slice(2, -2)}</strong>
-        ) : (
-          s
-        ),
-      )}
-    </>
   );
 }
 
@@ -838,7 +745,7 @@ function EventView({ ev, results, showDebug }: { ev: HarnessEvent; results: Map<
       if (ev.role === 'system') return <div className="msg system">{ev.text}</div>;
       return (
         <div className="msg assistant">
-          <Markdown text={ev.text} />
+          <Markdown text={ev.text} onLink={openLink} />
         </div>
       );
     case 'tool_call':
@@ -865,15 +772,28 @@ function EventView({ ev, results, showDebug }: { ev: HarnessEvent; results: Map<
 
 function ToolView({ call, result }: { call: ToolCall; result?: ToolResult }) {
   const status = !result ? 'pending' : result.ok ? 'ok' : 'fail';
+  const first = result?.output?.split('\n').find((l) => l.trim())?.trim();
+  const lines = result?.output ? result.output.split('\n').filter((l) => l.trim()).length : 0;
   return (
     <details className={`tool ${status}`}>
       <summary>
-        <span className="icon">{status === 'pending' ? '◌' : status === 'ok' ? '✓' : '✗'}</span>
-        <span className="name">{call.name}</span>
-        <span className="hint">{toolHint(call.input)}</span>
+        <span className="tool-line">
+          <span className="tdot" aria-hidden="true" />
+          <span className="name">{call.name}</span>
+          <span className="hint">{toolHint(call.input)}</span>
+        </span>
+        {first && (
+          <span className="tool-out" aria-hidden="true">
+            <span className="elbow">⎿</span>
+            <span className="tool-first">{first.length > 140 ? `${first.slice(0, 140)}…` : first}</span>
+            {lines > 1 && <span className="tool-more"> +{lines - 1} lines</span>}
+          </span>
+        )}
       </summary>
-      <pre>{JSON.stringify(call.input, null, 2)}</pre>
-      {result?.output && <pre className="output">{result.output}</pre>}
+      <div className="tool-body">
+        <pre>{JSON.stringify(call.input, null, 2)}</pre>
+        {result?.output && <pre className="output">{result.output}</pre>}
+      </div>
     </details>
   );
 }
