@@ -611,4 +611,5 @@ Entries marked *(default)* were chosen by Claude as a reasonable default and hav
 - **Q10 Tenex MetaHarness:** add the source link for the reference architecture.
 - **Q11 Extension repo visibility:** a private repo means the work machine needs GitHub access to download releases. Is that OK, or should releases be public?
 - ~~Q13 Read-only windows~~ → D25: every window is a full client of the background process.
+- **Q14 Chat file edits:** WP-23/24 let the Chief of Staff and chat change project files. Keep D6 (changes run as a worktree task and are merged after review), allow direct edits in the main checkout with approval, or direct edits only outside git? See BACKLOG WP-23.
 - **Q12 Usage visibility:** show subscription usage and limits per CLI in the UI, where the CLI exposes them? (Not a guardrail per D6, but useful for R4.)

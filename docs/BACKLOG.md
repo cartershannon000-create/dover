@@ -267,3 +267,112 @@ Packaging was checked in a scratch copy (310 KB VSIX). The first Windows CI run 
 ## WP-19 Windows verification pass · Blocked (owner): needs the work machine
 
 **Build:** run the M0 CLI checks and the sandbox flow on Windows (paths, `core.longpaths`, `.cmd` shims, WSL bridge), then fix what breaks.
+
+---
+
+## Next round: chat, files and the Chief of Staff (from the owner, Dec 2026)
+
+The owner's wish list after using the D27 look. Suggested order: WP-20 → WP-21 → WP-22 → WP-25 → WP-27 → WP-24 → WP-23 → WP-26.
+
+## WP-20 Format agent replies properly · Ready
+
+**Why:** replies look off. `Markdown` in `webview/chat.tsx` is hand-rolled "just enough Markdown for project notes". It handles headings, flat lists, fenced code, tables, `code` and **bold** only.
+
+**Build:**
+- Render the agent's and the Chief of Staff's replies with a real CommonMark + GFM renderer (for example `marked` or `micromark`). Sanitize the HTML; the webview CSP stays closed.
+- Cover these properly:
+  - numbered lists that keep their numbers, nested lists, and task lists (`- [ ]`)
+  - *italics*, ~~strikethrough~~, blockquotes and horizontal rules
+  - links, which open through the extension (`vscode.env.openExternal`, or the file in an editor for a relative path), never inside the webview
+  - line breaks inside paragraphs
+  - inline code inside lists and tables
+- Fenced code gets a language label and a **Copy** button. Long lines scroll, they don't wrap the whole message.
+- Type scale for replies: body 13.5 px at 1.6 line height; h1–h3 at 17/15/13.5 px, medium weight. Spacing between blocks should be even (no double gaps after lists or code).
+- Use the same renderer for `CONTEXT.md` notes and result summaries.
+
+**Done when:** a preview fixture holding every element above renders cleanly at 340 px and 1400 px, and the renderer has unit tests (one per element, plus a sanitizing test with `<script>` and `javascript:` links).
+
+## WP-21 Reference files in chat (@-mentions) · Ready
+
+**Build:**
+- In every composer (task chat, Chief of Staff, project overview), typing `@` opens a small menu of the project's files (`git ls-files` plus untracked, not ignored), filtered as you type. Arrow keys and Enter pick one, and it appears as a chip in the message. For the Chief of Staff, the menu searches across projects as `project/path`.
+- Dragging a file from VS Code's Explorer into the composer adds the same chip.
+- On send, chips become `@relative/path` in the prompt, plus a short "Files the user referenced:" list. The agent reads them with its own tools; file contents are not pasted in.
+- In the transcript, a referenced file shows as a chip that opens the file.
+
+**Done when:** core tests cover the file search (ranking, ignoring `.git`/`node_modules`, Windows paths), and a preview scenario shows the open `@` menu.
+
+## WP-22 Upload documents and images · Ready
+
+**Needs:** WP-21 (same chip UI).
+
+**Build:**
+- Paste or drop images (PNG, JPEG, GIF, WebP) and documents (PDF, Markdown, text, DOCX, CSV, XLSX) into a composer, or pick them with a 📎 button. Each shows as a chip with a thumbnail or icon and an ✕.
+- Store uploads in `.metaharness/sessions/<runId>/attachments/` (Chief of Staff: `~/MetaHarness/cos/attachments/<date>/`). Limit: 20 MB per file and 10 files per message, with an inline error past that.
+- Hand them to the agent the way each CLI supports:
+  - Claude: absolute paths in the prompt, which it reads with its Read tool (that covers images and PDFs).
+  - Codex: `-i <image>` for images, paths for the rest.
+  - Record per-adapter support in the capability matrix.
+- Show the attachments in the user's message bubble in the transcript (thumbnails for images), and keep them through History (WP-11).
+
+**Done when:** a real Claude run describes an attached screenshot and quotes from an attached PDF (note the result), there are tests for storage and limits, and preview scenarios cover chips in the composer and in a sent message.
+
+## WP-23 Manage files and folders from chat · Blocked (owner): decide Q14
+
+**Build:**
+- A **Files** section in the project overview (the Chat area when you click a project's name). It shows a collapsible tree of the project, where you can open a file, rename it, move it (drag, or **Move to…**), make a new folder or delete. Deletes go to the OS trash.
+- The Chief of Staff can do the same on request ("move the specs into docs/specs and fix the links"). It uses new MCP tools: `list_files`, `read_file`, `move_path`, `rename_path`, `make_folder`, `delete_path` and `write_file`.
+- Every change the Chief of Staff makes waits in the Approval Drawer (WP-12) and is written to `audit/dispatch.jsonl`.
+
+**Q14 for the owner:** D6 says nothing writes to a project's main checkout except Merge. Which do you want?
+- **(a)** File changes from chat run as a short task in a worktree and come back for review and merge. This keeps D6; the recommended default.
+- **(b)** Direct edits in the main checkout, with approval. This is faster, and it changes D6.
+- **(c)** Direct edits only outside git (notes, documents folders), and (a) for everything else.
+
+**Done when:** core tests cover each tool (including refusing paths outside the project and `.git/`), and a preview scenario shows the Files tree.
+
+## WP-24 Full tool set for the Chief of Staff · Ready
+
+**Why:** the Chief of Staff runs with `--tools ''` and only the `mcp__metaharness` tools (`src/core/cos.ts`, `mcpOnly`). It can plan and dispatch, but it can't read a file, search or look something up. Task agents already have their CLI's full tool set.
+
+**Build:**
+- Run the Chief of Staff with its CLI's own tools (Claude: Read, Grep, Glob, WebFetch, WebSearch, Bash, Edit, Write; Codex: its defaults) on top of the Meta-Harness MCP tools. Its working folder is `~/MetaHarness/cos/`, and projects are added with `--add-dir`.
+- Reading, searching and web access are allowed without asking. Writes, edits and Bash go through the Approval Drawer, under the same rules as WP-23 (Q14).
+- It follows the agent and model chosen for it (Agents list → a Chief of Staff row), rather than always Claude.
+- Update the system prompt and the line in the Chief of Staff header that says it "sees your projects only through Meta-Harness".
+
+**Done when:** a real Chief of Staff turn reads a project file and answers a question about it, and a write attempt waits in the Approval Drawer. Tests cover the new launch flags.
+
+## WP-25 The Chief of Staff creates reminders and action items · Ready
+
+**Build:**
+- New MCP tools:
+  - `list_todos`, `create_todo` (text, optional project, due time, notes)
+  - `update_todo`, `complete_todo`
+  - `create_focus_block` (title, start, end)
+  - `create_schedule` (reuses WP-15)
+- To-dos it creates show in Reminders straight away, with a small Chief of Staff badge.
+- After it plans work, the Chief of Staff offers action items as a card with **Add to Reminders**, and can add them on request ("remind me Friday to review the PRs").
+- In its chat, each item it created is a live card that links to the to-do.
+- It never deletes your to-dos. Bulk changes (more than 5) ask first.
+
+**Done when:** `mcp.test.ts` covers each tool against a real `todos.json` in a temp folder, a real turn creates a timed reminder that fires, and a preview scenario shows the cards.
+
+## WP-26 Chief of Staff redesign and logo · Blocked (owner): reference image to come
+
+**Build:** restyle the Chief of Staff (its Workspace entry, its chat header and its conversation) to follow the reference image the owner will add to `docs/design/`. Include a proper Chief of Staff mark, an SVG that sits in `media/` and is used in the Workspace entry and the chat header, in place of the plain text title. Stay within D27 (tokens in `webview/glass.ts`).
+
+**Done when:** the preview renders match the reference at 340 px and 1400 px, side by side in the PR.
+
+## WP-27 Lighter, simpler boxes in the Workspace · Ready
+
+**Why:** the left pane stacks heavy frosted slabs (the Chief of Staff entry, each project card, the Add Project card) inside a pane that is itself a slab. The edges, shadows and padding add up and look thick.
+
+**Build:**
+- One surface per pane. Projects become sections on the pane's own glass, separated by hairlines or 12 px gaps, with no shadow and no second slab. Keep a subtle hover and the zebra rows.
+- Tighter project header: name, then one muted line (agent · finish mode · path), and the ⋯ menu.
+- The Chief of Staff entry becomes a slim row: mark, name, status, and an open count as a pill. It is not a card.
+- The side-bar Workspace, where there is no outer pane, keeps light cards: 1 px rim, no drop shadow.
+- Recheck spacing at 340 px, 900 px and 1400 px, and the empty and connecting states.
+
+**Done when:** preview renders before and after are in the PR, and nothing else in the tab changes.
