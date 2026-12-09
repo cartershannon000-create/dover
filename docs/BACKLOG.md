@@ -173,13 +173,15 @@ Every package also has to meet the house rules in `AGENTS.md`:
 - Write a tiny 5-field cron parser with tests; no dependency for it.
 - Until WP-08 lands, start runs directly; after that, send them to the CoS.
 
-## WP-16 Week strip and focus blocks (M6, part 1) · Ready
+## WP-16 Week strip and focus blocks (M6, part 1) · Done
 
 **Spec:** §3.3, §4.13, US-23.
 
 **Build:**
 - A Monday–Sunday strip at the top of Reminders, showing to-dos with times plus local focus blocks (stored in `todos.json` as `kind: "focus"`).
 - Click a day to filter the list. Add focus blocks from the quick-add box.
+
+**As built:** `src/core/week.ts` (Monday-based local weeks, what falls on a day, focus minutes per day) with `test/week.test.ts`. Each day shows up to three dots for timed to-dos and a bar for focus time (full at 4 h). ‹ › move by week. Clicking a day filters the list to it. Focus blocks are `kind: "focus"` with `due` (start) and `end`, never fire as reminders, show as "Focusing now" while running, and leave the list once over. Quick-add has a To-do / Focus block switch.
 
 ## WP-17 Calendar providers (M6, part 2) · Blocked (owner): which calendars, plus Azure and Google app registrations (V7)
 

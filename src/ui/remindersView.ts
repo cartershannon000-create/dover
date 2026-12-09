@@ -14,7 +14,7 @@ export interface RemindersSnapshot {
 }
 
 export type RemindersRequest =
-  | { action: 'add'; text: string; projectId?: string; due?: string }
+  | { action: 'add'; text: string; projectId?: string; due?: string; kind?: 'focus'; end?: string }
   | { action: 'update'; id: string; patch: TodoPatch }
   | { action: 'remove'; id: string }
   /** Hand the to-do to its project's default agent as a new task. */

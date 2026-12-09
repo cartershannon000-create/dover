@@ -18,6 +18,10 @@ export interface Todo {
   notifiedAt?: string;
   /** Run started from this to-do with ▶. */
   runId?: string;
+  /** A focus block (spec §3.3, US-23): time set aside from `due` to `end`. It never pops up as a reminder. */
+  kind?: 'focus';
+  /** ISO end of a focus block. */
+  end?: string;
 }
 
 interface TodosFile {
@@ -25,7 +29,7 @@ interface TodosFile {
   todos: Todo[];
 }
 
-export type TodoPatch = Partial<Pick<Todo, 'text' | 'projectId' | 'due' | 'done' | 'runId'>>;
+export type TodoPatch = Partial<Pick<Todo, 'text' | 'projectId' | 'due' | 'done' | 'runId' | 'end'>>;
 
 /** To-dos and reminders in ~/MetaHarness/todos.json, shared by every window. */
 export class TodoStore extends EventEmitter {
@@ -67,12 +71,18 @@ export class TodoStore extends EventEmitter {
     return this.todos.find((t) => t.id === id);
   }
 
-  add(input: { text: string; projectId?: string; due?: string }): Todo {
+  add(input: { text: string; projectId?: string; due?: string; kind?: 'focus'; end?: string }): Todo {
     const text = input.text.trim();
-    if (!text) throw new Error('Write what the to-do is.');
+    if (!text) throw new Error(input.kind === 'focus' ? 'Say what the focus block is for.' : 'Write what the to-do is.');
     const todo: Todo = { id: randomUUID(), text, done: false, createdAt: nowIso() };
     if (input.projectId) todo.projectId = input.projectId;
     if (input.due) todo.due = validDue(input.due);
+    if (input.kind === 'focus') {
+      if (!todo.due || !input.end) throw new Error('A focus block needs a start and an end.');
+      todo.kind = 'focus';
+      todo.end = validDue(input.end);
+      if (Date.parse(todo.end) <= Date.parse(todo.due)) throw new Error('A focus block has to end after it starts.');
+    }
     this.todos.push(todo);
     this.save();
     return todo;
@@ -95,6 +105,10 @@ export class TodoStore extends EventEmitter {
       setOrDelete(todo, 'doneAt', patch.done ? nowIso() : undefined);
     }
     if (patch.runId !== undefined) todo.runId = patch.runId;
+    if (patch.end !== undefined && todo.kind === 'focus') todo.end = validDue(patch.end);
+    if (todo.kind === 'focus' && (!todo.due || !todo.end || Date.parse(todo.end) <= Date.parse(todo.due))) {
+      throw new Error('A focus block has to end after it starts.');
+    }
     this.save();
     return todo;
   }
@@ -106,7 +120,7 @@ export class TodoStore extends EventEmitter {
 
   /** Open reminders whose time has come and that haven't been shown yet. */
   due(now = Date.now()): Todo[] {
-    return this.todos.filter((t) => !t.done && t.due && !t.notifiedAt && Date.parse(t.due) <= now);
+    return this.todos.filter((t) => !t.done && t.kind !== 'focus' && t.due && !t.notifiedAt && Date.parse(t.due) <= now);
   }
 
   markNotified(ids: string[]): void {

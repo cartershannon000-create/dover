@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react';
 import type { Todo } from '../src/core/todos';
 import type { RunStatus } from '../src/core/types';
+import { dayKey, focusMinutes, onDay, weekDays, type Day } from '../src/core/week';
 import type { RemindersRequest, RemindersSnapshot, ToReminders } from '../src/ui/remindersView';
 import { channel, requester, scope } from './bridge';
 import { STATUS_LOOK } from './glass';
@@ -15,6 +16,8 @@ export function RemindersApp() {
   const [s, setS] = useState<RemindersSnapshot>();
   const [error, setError] = useState<string>();
   const [showDone, setShowDone] = useState(false);
+  const [weekOffset, setWeekOffset] = useState(0);
+  const [dayFilter, setDayFilter] = useState<string>();
   const [, tick] = useState(0);
   const openRun = useContext(OpenRun);
 
@@ -39,15 +42,24 @@ export function RemindersApp() {
 
   const now = Date.now();
   const endOfToday = new Date().setHours(23, 59, 59, 999);
-  const open = s.todos.filter((t) => !t.done);
+  const isFocus = (t: Item) => t.kind === 'focus';
+  // Focus blocks that are over drop out of the list; the week strip still shows them.
+  const open = s.todos.filter((t) => !t.done && !(isFocus(t) && t.end && Date.parse(t.end) <= now));
+  const tasks = open.filter((t) => !isFocus(t));
+  const blocks = open.filter(isFocus);
   const byDue = (a: Item, b: Item) => Date.parse(a.due!) - Date.parse(b.due!);
+  const upcoming = (t: Item) => t.due && Date.parse(t.due) > now;
   const groups: [string, string, Item[]][] = [
-    ['due', 'Due now', open.filter((t) => t.due && Date.parse(t.due) <= now).sort(byDue)],
-    ['today', 'Today', open.filter((t) => t.due && Date.parse(t.due) > now && Date.parse(t.due) <= endOfToday).sort(byDue)],
-    ['later', 'Later', open.filter((t) => t.due && Date.parse(t.due) > endOfToday).sort(byDue)],
-    ['anytime', 'Anytime', open.filter((t) => !t.due).sort((a, b) => a.createdAt.localeCompare(b.createdAt))],
+    ['focus', 'Focusing now', blocks.filter((t) => !upcoming(t))],
+    ['due', 'Due now', tasks.filter((t) => t.due && Date.parse(t.due) <= now).sort(byDue)],
+    ['today', 'Today', open.filter((t) => upcoming(t) && Date.parse(t.due!) <= endOfToday).sort(byDue)],
+    ['later', 'Later', open.filter((t) => upcoming(t) && Date.parse(t.due!) > endOfToday).sort(byDue)],
+    ['anytime', 'Anytime', tasks.filter((t) => !t.due).sort((a, b) => a.createdAt.localeCompare(b.createdAt))],
   ];
-  const done = s.todos.filter((t) => t.done).sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''));
+  const days = weekDays(now, weekOffset);
+  const selected = dayFilter ? days.find((d) => d.key === dayFilter) ?? weekDays(Date.parse(`${dayFilter}T12:00:00`)).find((d) => d.key === dayFilter) : undefined;
+  const dayItems = selected ? s.todos.filter((t) => onDay(t, selected)).sort(byDue) : [];
+  const done = s.todos.filter((t) => t.done && !isFocus(t)).sort((a, b) => (b.doneAt ?? '').localeCompare(a.doneAt ?? ''));
 
   return (
     <div className="rm">
@@ -58,13 +70,42 @@ export function RemindersApp() {
         </div>
       )}
 
-      {open.length === 0 && (
+      <WeekStrip
+        days={days}
+        items={s.todos.filter((t) => !t.done || isFocus(t))}
+        offset={weekOffset}
+        setOffset={setWeekOffset}
+        selected={dayFilter}
+        onSelect={(k) => setDayFilter(k === dayFilter ? undefined : k)}
+      />
+
+      {selected && (
+        <section className="group g-day" aria-label={dayTitle(selected)}>
+          <div className="day-head">
+            <h3>{dayTitle(selected)}</h3>
+            <button className="quiet" onClick={() => setDayFilter(undefined)}>
+              Show all
+            </button>
+          </div>
+          {dayItems.length ? (
+            <ul>
+              {dayItems.map((t) => (
+                <Row key={t.id} t={t} project={projectName(t.projectId)} readOnly={s.readOnly} act={act} />
+              ))}
+            </ul>
+          ) : (
+            <p className="empty muted">Nothing on this day. Add a to-do with a time, or a focus block.</p>
+          )}
+        </section>
+      )}
+
+      {!selected && open.length === 0 && (
         <p className="empty muted">
           Nothing to remember yet. Add a to-do above. Give it a time and it pops up as a reminder; give it a project and ▶ hands it to that project's agent.
         </p>
       )}
 
-      {groups.map(([key, label, items]) =>
+      {!selected && groups.map(([key, label, items]) =>
         items.length ? (
           <section key={key} className={`group g-${key}`} aria-label={label}>
             <h3>{label}</h3>
@@ -77,7 +118,7 @@ export function RemindersApp() {
         ) : null,
       )}
 
-      {done.length > 0 && (
+      {!selected && done.length > 0 && (
         <section className="group g-done">
           <button className="quiet done-toggle" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
             {showDone ? 'Hide' : 'Show'} {done.length} done
@@ -95,6 +136,76 @@ export function RemindersApp() {
   );
 }
 
+// ---------------------------------------------------------------- week strip
+
+function dayTitle(d: Day): string {
+  const today = dayKey(Date.now());
+  const tomorrow = dayKey(Date.now() + 86_400_000);
+  const label = new Date(d.start).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+  return d.key === today ? `Today · ${label}` : d.key === tomorrow ? `Tomorrow · ${label}` : label;
+}
+
+function WeekStrip(props: { days: Day[]; items: Item[]; offset: number; setOffset: (n: number) => void; selected?: string; onSelect: (key: string) => void }) {
+  const { days, items, offset, setOffset, selected, onSelect } = props;
+  const today = dayKey(Date.now());
+  const first = new Date(days[0].start);
+  const last = new Date(days[6].start);
+  const range =
+    offset === 0
+      ? 'This week'
+      : offset === 1
+        ? 'Next week'
+        : offset === -1
+          ? 'Last week'
+          : `${first.toLocaleDateString([], { month: 'short', day: 'numeric' })} – ${last.toLocaleDateString([], { month: first.getMonth() === last.getMonth() ? undefined : 'short', day: 'numeric' })}`;
+  return (
+    <section className="week" aria-label="Week">
+      <div className="week-head">
+        <button className="quiet" aria-label="Previous week" onClick={() => setOffset(offset - 1)}>
+          ‹
+        </button>
+        <button className="quiet week-range" title="Back to this week" onClick={() => setOffset(0)}>
+          {range}
+        </button>
+        <button className="quiet" aria-label="Next week" onClick={() => setOffset(offset + 1)}>
+          ›
+        </button>
+      </div>
+      <div className="days" role="group" aria-label="Days">
+        {days.map((d) => {
+          const todos = items.filter((t) => t.kind !== 'focus' && onDay(t, d)).length;
+          const focus = focusMinutes(items, d);
+          const date = new Date(d.start);
+          const label = `${date.toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}: ${todos} to-do${todos === 1 ? '' : 's'}${focus ? `, ${hours(focus)} focus` : ''}`;
+          return (
+            <button
+              key={d.key}
+              className={`day ${d.key === today ? 'today' : ''} ${d.key === selected ? 'on' : ''} ${d.end <= Date.now() ? 'past' : ''}`}
+              aria-pressed={d.key === selected}
+              aria-label={label}
+              title={label}
+              onClick={() => onSelect(d.key)}
+            >
+              <span className="dow">{date.toLocaleDateString([], { weekday: 'narrow' })}</span>
+              <span className="dnum">{date.getDate()}</span>
+              <span className="marks" aria-hidden="true">
+                {Array.from({ length: Math.min(todos, 3) }, (_, i) => (
+                  <i key={i} className="mark" />
+                ))}
+              </span>
+              <span className="focusbar" aria-hidden="true">
+                <i style={{ width: `${Math.min(100, (focus / 240) * 100)}%` }} />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+const hours = (min: number) => (min % 60 ? `${(min / 60).toFixed(1)} h` : `${min / 60} h`);
+
 // ---------------------------------------------------------------- quick add
 
 type When = 'none' | 'hour' | 'evening' | 'tomorrow' | 'pick';
@@ -105,11 +216,26 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
   const [picked, setPicked] = useState('');
   const [projectId, setProjectId] = useState('');
   const [focused, setFocused] = useState(false);
+  const [mode, setMode] = useState<'todo' | 'focus'>('todo');
+  const [block, setBlock] = useState(defaultBlock);
   const input = useRef<HTMLInputElement>(null);
   const expanded = focused || text.length > 0;
 
+  const focusSpan = () => {
+    const start = new Date(`${block.day}T${block.from}`);
+    const end = new Date(`${block.day}T${block.to}`);
+    return Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start ? undefined : { due: start.toISOString(), end: end.toISOString() };
+  };
   const submit = async () => {
     if (!text.trim()) return;
+    if (mode === 'focus') {
+      const span = focusSpan();
+      if (!span) return;
+      await onAdd({ action: 'add', text, projectId: projectId || undefined, kind: 'focus', ...span });
+      setText('');
+      input.current?.focus();
+      return;
+    }
     const due = dueFor(when, picked);
     if (when === 'pick' && !due) return;
     await onAdd({ action: 'add', text, projectId: projectId || undefined, due });
@@ -128,13 +254,30 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
       <input
         ref={input}
         value={text}
-        placeholder="Add a to-do or reminder…"
+        placeholder={mode === 'focus' ? 'What is this focus time for?' : 'Add a to-do or reminder…'}
         aria-label="New to-do"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && void submit()}
       />
       {expanded && (
         <>
+          <div className="kind" role="group" aria-label="Kind">
+            <button className={`chip ${mode === 'todo' ? 'on' : ''}`} aria-pressed={mode === 'todo'} onClick={() => setMode('todo')}>
+              To-do
+            </button>
+            <button className={`chip ${mode === 'focus' ? 'on' : ''}`} aria-pressed={mode === 'focus'} onClick={() => (setMode('focus'), setBlock(defaultBlock()))}>
+              Focus block
+            </button>
+          </div>
+          {mode === 'focus' ? (
+            <div className="span" role="group" aria-label="Focus time">
+              <input type="date" value={block.day} aria-label="Day" onChange={(e) => setBlock({ ...block, day: e.target.value })} />
+              <input type="time" value={block.from} aria-label="From" onChange={(e) => setBlock({ ...block, from: e.target.value })} />
+              <span className="muted">to</span>
+              <input type="time" value={block.to} aria-label="To" onChange={(e) => setBlock({ ...block, to: e.target.value })} />
+            </div>
+          ) : (
+          <>
           <div className="chips" role="group" aria-label="Remind me">
             {(
               [
@@ -151,6 +294,8 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
             ))}
           </div>
           {when === 'pick' && <input type="datetime-local" value={picked} aria-label="Reminder time" onChange={(e) => setPicked(e.target.value)} />}
+          </>
+          )}
           <div className="quick-foot">
             <select value={projectId} aria-label="Project" onChange={(e) => setProjectId(e.target.value)}>
               <option value="">No project</option>
@@ -160,8 +305,8 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
                 </option>
               ))}
             </select>
-            <button className="primary" disabled={!text.trim() || (when === 'pick' && !picked)} onClick={() => void submit()}>
-              Add
+            <button className="primary" disabled={!text.trim() || (mode === 'todo' ? when === 'pick' && !picked : !focusSpan())} onClick={() => void submit()}>
+              {mode === 'focus' ? 'Add block' : 'Add'}
             </button>
           </div>
         </>
@@ -190,6 +335,19 @@ function dueFor(when: When, picked: string): string | undefined {
   }
 }
 
+/** Next full hour to two hours later, today (or tomorrow morning when the day is nearly over). */
+function defaultBlock(): { day: string; from: string; to: string } {
+  const d = new Date();
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  if (d.getHours() >= 21 || d.getHours() < 7) {
+    if (d.getHours() >= 21) d.setDate(d.getDate() + 1);
+    d.setHours(9);
+  }
+  const hh = (h: number) => `${String(h).padStart(2, '0')}:00`;
+  return { day: dayKey(d), from: hh(d.getHours()), to: hh(Math.min(d.getHours() + 2, 23)) };
+}
+
 const eveningLabel = () => (new Date().getHours() >= 18 ? 'Tomorrow 6 PM' : 'Today 6 PM');
 
 // ---------------------------------------------------------------- row
@@ -198,6 +356,7 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
   const overdue = !t.done && t.due && Date.parse(t.due) <= Date.now();
   const openRun = useContext(OpenRun);
   const look = t.runStatus ? STATUS_LOOK[t.runStatus] : undefined;
+  if (t.kind === 'focus') return <FocusRow t={t} project={project} act={act} />;
   return (
     <li className={`todo ${t.done ? 'is-done' : ''} ${overdue ? 'overdue' : ''}`}>
       <button
@@ -241,6 +400,47 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
   );
 }
 
+function FocusRow({ t, project, act }: { t: Item; project?: string; act: (r: RemindersRequest) => Promise<void> }) {
+  const now = Date.now();
+  const live = Date.parse(t.due!) <= now && now < Date.parse(t.end!);
+  return (
+    <li className={`todo focus ${live ? 'live' : ''}`}>
+      <span className="focus-mark" aria-hidden="true" />
+      <div className="todo-text">
+        <span className="todo-title">{t.text}</span>
+        <span className="todo-meta">
+          <span>{formatSpan(t.due!, t.end!)}</span>
+          {project && ' · '}
+          {project && <span>{project}</span>}
+        </span>
+      </div>
+      <div className="todo-actions">
+        <button className="quiet remove" title="Delete" aria-label={`Delete focus block "${t.text}"`} onClick={() => act({ action: 'remove', id: t.id })}>
+          ✕
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function formatSpan(fromIso: string, toIso: string): string {
+  const a = new Date(fromIso);
+  const b = new Date(toIso);
+  const t = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const now = Date.now();
+  if (a.getTime() <= now && now < b.getTime()) return `Until ${t(b)}`;
+  const today = new Date();
+  const tomorrow = new Date(today.getTime() + 86_400_000);
+  const inWeek = Math.abs(a.getTime() - today.getTime()) < 6 * 86_400_000;
+  const day =
+    a.toDateString() === today.toDateString()
+      ? ''
+      : a.toDateString() === tomorrow.toDateString()
+        ? 'Tomorrow '
+        : `${a.toLocaleDateString([], inWeek ? { weekday: 'short' } : { weekday: 'short', month: 'short', day: 'numeric' })} `;
+  return `${day}${t(a)} – ${t(b)}`;
+}
+
 function formatDue(iso: string, done: boolean): string {
   const d = new Date(iso);
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -274,6 +474,37 @@ const CSS = `
 .quick-foot select { flex: 1; min-width: 0; }
 
 .empty { margin: 6px 4px; font-size: 12px; line-height: 1.5; }
+
+.week { display: flex; flex-direction: column; gap: 4px; }
+.week-head { display: flex; align-items: center; justify-content: space-between; }
+.week-head button { padding: 2px 8px; font-size: 12px; }
+.week-range { font-size: 10.5px !important; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lichen); }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 6px; border-radius: 10px; border: 1px solid transparent; background: rgba(255, 255, 255, 0.35); font-weight: 400; min-width: 0; }
+.day:hover { background: rgba(255, 255, 255, 0.75); }
+.day.past { opacity: 0.55; }
+.day.today { border-color: rgba(47, 107, 79, 0.45); background: rgba(255, 255, 255, 0.7); }
+.day.on { background: var(--fern); border-color: var(--fern); color: #fff; opacity: 1; }
+.dow { font-size: 10px; letter-spacing: 0.06em; color: var(--lichen); }
+.day.on .dow { color: rgba(255, 255, 255, 0.8); }
+.dnum { font-size: 14px; font-weight: 600; line-height: 1.2; }
+.marks { height: 5px; display: flex; gap: 2px; }
+.mark { width: 4px; height: 4px; border-radius: 50%; background: var(--fern); }
+.day.on .mark { background: #fff; }
+.focusbar { width: 70%; height: 3px; border-radius: 2px; background: rgba(47, 107, 79, 0.1); overflow: hidden; }
+.focusbar i { display: block; height: 100%; background: var(--live); border-radius: 2px; }
+.day.on .focusbar { background: rgba(255, 255, 255, 0.25); }
+.day.on .focusbar i { background: #fff; }
+.day-head { display: flex; align-items: center; justify-content: space-between; }
+.day-head button { font-size: 11.5px; padding: 2px 8px; }
+
+.kind { display: flex; gap: 4px; margin: 4px 2px 0; }
+.span { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 2px 0; }
+.span input[type="date"] { flex: 1 1 100%; min-width: 0; }
+.span input[type="time"] { flex: 1 1 0; min-width: 0; }
+.todo.focus { background: rgba(47, 107, 79, 0.06); }
+.todo.focus.live { background: rgba(47, 107, 79, 0.12); }
+.focus-mark { flex: none; width: 4px; align-self: stretch; min-height: 30px; border-radius: 2px; background: var(--live); margin: 0 6px 0 6px; }
 .group h3 { font-family: var(--sans); font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lichen); margin: 4px 6px 4px; }
 .g-due h3 { color: var(--waiting); }
 .group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }

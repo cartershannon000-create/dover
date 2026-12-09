@@ -154,6 +154,9 @@ const REMINDERS: RemindersSnapshot = {
     { id: '4', text: 'Write the Q1 agent-usage summary', done: false, createdAt: iso(-HOUR) },
     { id: '5', text: 'Clean up stale feature flags', projectId: 'p1', done: false, createdAt: iso(-HOUR), runId: 'a', runStatus: 'running' },
     { id: '6', text: 'Renew the staging cert', done: true, doneAt: iso(-HOUR), createdAt: iso(-24 * HOUR) },
+    { id: '7', text: 'Deep work: auth refactor plan', kind: 'focus', due: iso(-30 * MIN), end: iso(90 * MIN), done: false, createdAt: iso(-HOUR) },
+    { id: '8', text: 'Review agent PRs', kind: 'focus', projectId: 'p2', due: iso(24 * HOUR), end: iso(26 * HOUR), done: false, createdAt: iso(-HOUR) },
+    { id: '9', text: 'Release prep', kind: 'focus', due: iso(48 * HOUR), end: iso(52 * HOUR), done: false, createdAt: iso(-HOUR) },
   ],
 };
 

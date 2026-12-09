@@ -283,7 +283,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const handleReminders = async (r: RemindersRequest): Promise<unknown> => {
     switch (r.action) {
       case 'add':
-        return todos.add({ text: r.text, projectId: r.projectId, due: r.due });
+        return todos.add({ text: r.text, projectId: r.projectId, due: r.due, kind: r.kind, end: r.end });
       case 'update':
         return todos.update(r.id, r.patch);
       case 'remove':
