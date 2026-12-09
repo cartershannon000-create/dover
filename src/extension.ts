@@ -23,6 +23,7 @@ import { Port, StateHub } from './ui/hub';
 import { ScheduleStore } from './core/schedules';
 import { TodoStore } from './core/todos';
 import { resultDone, todoIntake, todoUpdates } from './core/intake';
+import { compareVersions, latestRelease, repoSlug } from './core/updates';
 import { AgentInfo, KNOWN_MODELS, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
@@ -660,6 +661,31 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   reg('metaharness.open', () => tabs.open());
   reg('metaharness.openNewTab', () => tabs.create());
   reg('metaharness.openSidebar', () => vscode.commands.executeCommand(`${WorkspaceView.id}.focus`));
+  reg('metaharness.checkForUpdates', async () => {
+    const pkg = ctx.extension.packageJSON as { version: string; repository?: unknown };
+    const slug = repoSlug(pkg.repository);
+    if (!slug) throw new Error("This build of Meta-Harness doesn't say which GitHub repo it comes from.");
+    const latest = await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Checking for a newer Meta-Harness…' }, () => latestRelease(slug));
+    if (!latest || compareVersions(latest.version, pkg.version) <= 0) {
+      void vscode.window.showInformationMessage(`Meta-Harness ${pkg.version} is the latest version.`);
+      return;
+    }
+    const pick = await vscode.window.showInformationMessage(`Meta-Harness ${latest.version} is available (you have ${pkg.version}).`, ...(latest.vsix ? ['Install'] : []), 'Release notes');
+    if (pick === 'Release notes') void vscode.env.openExternal(vscode.Uri.parse(latest.url));
+    if (pick !== 'Install' || !latest.vsix) return;
+    const vsix = latest.vsix;
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Installing Meta-Harness ${latest.version}…` }, async () => {
+      const res = await fetch(vsix.url, { headers: { 'User-Agent': 'meta-harness' } });
+      if (!res.ok) throw new Error(`Download failed: GitHub answered ${res.status}.`);
+      const dir = ctx.globalStorageUri.fsPath;
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, vsix.name);
+      fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+      await vscode.commands.executeCommand('workbench.extensions.installExtension', vscode.Uri.file(file));
+    });
+    const again = await vscode.window.showInformationMessage(`Meta-Harness ${latest.version} is installed. Reload to use it; running agents keep working in the background.`, 'Reload Window');
+    if (again === 'Reload Window') void vscode.commands.executeCommand('workbench.action.reloadWindow');
+  });
   reg('metaharness.closeDay', () =>
     vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: "Writing today's summaries…" }, async () => {
       const closed = (await handleReminders({ action: 'closeDay' })) as { digest?: string };

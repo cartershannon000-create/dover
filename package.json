@@ -3,6 +3,10 @@
   "displayName": "Meta-Harness",
   "description": "Orchestrate Claude Code, Codex, Cursor and Copilot agents across many repos from one VS Code window.",
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/cartershannon000-create/dover"
+  },
   "publisher": "local",
   "private": true,
   "license": "UNLICENSED",
@@ -204,6 +208,11 @@
       {
         "command": "metaharness.closeDay",
         "title": "Close Day (write today's summaries)",
+        "category": "Meta-Harness"
+      },
+      {
+        "command": "metaharness.checkForUpdates",
+        "title": "Check for Updates",
         "category": "Meta-Harness"
       }
     ],

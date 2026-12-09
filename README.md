@@ -14,7 +14,7 @@ The spec is `docs/spec.md`, and the remaining work is in `docs/BACKLOG.md`. CLI 
 | M3: finish flows | **Built.** Finish → diff review → merge/discard (local), PR detection + 10-minute polling + cleanup (PR), worktree cleanup that never discards uncommitted work. Caps/queue/lock/kill switch/audit landed in M1 |
 | M5: summaries | **Built.** Session summaries (result packets + CONTEXT.md after every task), History of every finished task, daily per-project summaries and a cross-project digest at 18:00 or on Close Day |
 | M4: Chief of Staff | **Built.** MCP tool server in the background process; CoS chat that plans packets and dispatches them, with live cards |
-| M6, M7 | Calendars and release CI still to come; reminders, to-dos (▶ goes to the Chief of Staff), GitHub-issue intake, the week strip, focus blocks and schedules of M6 are built. Remaining work: docs/BACKLOG.md |
+| M6, M7 | Calendars still to come. Built: reminders, to-dos (▶ goes to the Chief of Staff), GitHub-issue intake, the week strip, focus blocks, schedules, release CI (VSIX on tag), Check for Updates. Remaining work: docs/BACKLOG.md |
 
 ## Develop (macOS)
 
@@ -61,9 +61,13 @@ If a merged change breaks the copy of Meta-Harness you're running, go back to th
 
 ## Install on another machine (e.g. the Windows work computer)
 
-1. `npm run package` produces `metaharness-<version>.vsix`. Later, CI will attach it to a GitHub Release (M7).
-2. In VS Code: **Extensions → ⋯ → Install from VSIX…**, or run `code --install-extension metaharness-0.1.0.vsix`.
+1. Download `metaharness-<version>.vsix` from the [latest release](https://github.com/cartershannon000-create/dover/releases/latest). Windows steps: [docs/install-windows.md](docs/install-windows.md).
+2. In VS Code: **Extensions → ⋯ → Install from VSIX…**, or run `code --install-extension metaharness-<version>.vsix`. Later, **Meta-Harness: Check for Updates** finds and installs newer releases.
 3. Install and log in to the agent CLIs you want (`claude`, `codex login`, …). **Meta-Harness: Agent CLI Status** shows what it can find.
+
+## Release
+
+CI (`.github/workflows/ci.yml`) runs typecheck, tests and the build on macOS and Windows for every push to `main` and every pull request. To release, bump `version` in `package.json`, commit, and push a matching tag (`git tag v0.2.0 && git push origin v0.2.0`). `release.yml` then builds the VSIX and attaches it to a GitHub Release.
 
 ## Use
 

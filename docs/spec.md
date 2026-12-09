@@ -395,6 +395,7 @@ The intent packet body becomes the first prompt. Where a CLI has no system-appen
   2. On a `v*` tag: run `vsce package`, then attach the VSIX to the GitHub Release.
 - **Install on the work machine:** download the VSIX from Releases, then run `code --install-extension metaharness-<ver>.vsix`. The command `Meta-Harness: Check for Updates` asks the GitHub Releases API for a newer version.
 - If the repo is private, the work machine needs GitHub access to download releases (Q11).
+- *As built (WP-18):* the repo is `cartershannon000-create/dover` and it is public, so releases download without sign-in. Check for Updates can also install the newer VSIX and offer a reload. Workflows: `.github/workflows/ci.yml` and `release.yml`.
 
 ---
 

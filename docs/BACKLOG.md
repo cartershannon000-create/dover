@@ -246,7 +246,7 @@ Runs get `source: issue` with the issue as `sourceRef`. Checked against GitHub w
 - Google through OAuth with a loopback redirect.
 - Read-only; refresh every 15 minutes; merged into the week strip.
 
-## WP-18 Release pipeline (M7) · Blocked (owner): GitHub repo and visibility (Q11)
+## WP-18 Release pipeline (M7) · Done
 
 **Spec:** §4.15, US-25.
 
@@ -255,6 +255,14 @@ Runs get `source: issue` with the issue as `sourceRef`. Checked against GitHub w
 - On a `v*` tag, build the VSIX and attach it to the release.
 - A `Meta-Harness: Check for Updates` command.
 - Windows install docs.
+
+**As built:** The repo is `cartershannon000-create/dover`, and it is public, which settles Q11: release downloads need no sign-in.
+- `.github/workflows/ci.yml` runs typecheck, tests and the build on `macos-latest` and `windows-latest`, on pushes to `main` and on pull requests.
+- `.github/workflows/release.yml` runs on a `v*` tag. It checks the tag against `package.json`'s version, runs the tests, `npm run package`, and `gh release create` with the VSIX attached.
+- `package.json` now names the repository. **Meta-Harness: Check for Updates** (`src/core/updates.ts`) reads the latest release from the GitHub API. If it's newer, it offers **Install**: it downloads the VSIX to the extension's storage, installs it with `workbench.extensions.installExtension`, and offers a reload.
+- Windows install steps: `docs/install-windows.md`.
+
+Packaging was checked in a scratch copy (310 KB VSIX). The first Windows CI run is the first time the test suite has run on Windows, so treat failures there as input to WP-19. Tests: `test/updates.test.ts`.
 
 ## WP-19 Windows verification pass · Blocked (owner): needs the work machine
 
