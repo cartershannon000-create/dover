@@ -80,7 +80,7 @@ export type ClientMessage =
   /** The daemon's code was rebuilt: restart as soon as no agent is working. */
   | { id: number; op: 'restartWhenIdle' }
   /** The Chief of Staff: send a message, stop it, read its state, or start a new conversation. */
-  | { id: number; op: 'cos'; action: 'send' | 'interrupt' | 'state' | 'newSession'; text?: string };
+  | { id: number; op: 'cos'; action: 'send' | 'intake' | 'interrupt' | 'state' | 'newSession'; text?: string };
 
 export interface HelloReply {
   protocol: number;

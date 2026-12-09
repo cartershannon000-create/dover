@@ -163,13 +163,21 @@ Its runs have `source: chat`. The Chat view (`CosView`) renders tool calls as pl
 
 The drawer sits above the composer. It previews edits as a diff, writes as content, and commands as text. Codex and other CLIs that can't route approvals show "Answer them in its Terminal". The project ⋯ menu has **Ask before tools run** (a checkbox), and the project line shows "Asks first". Verified with the real Claude CLI (Haiku): a Write waited, Allow once created the file, and Deny "No shell commands today." came back to the agent as the tool result. Read-only commands such as `date` don't ask, because that is Claude's own default mode. Tests: `test/approvals.test.ts`.
 
-## WP-13 Start to-dos through the Chief of Staff (M6) · Needs WP-08
+## WP-13 Start to-dos through the Chief of Staff (M6) · Done
 
 **Spec:** §4.12, D13, US-13.
 
 **Build:**
 - ▶ on a to-do sends `Intent for <project>: <text>` to the CoS instead of starting a run directly. Keep the direct start as a ⋯ option.
 - Link the to-do to the packet, and tick it off when the result comes back `done`.
+
+**As built:** ▶ sends `Intent for <project> (project id "…"): <text>`, tagged with `todo:<id>`, through a new CoS **intake** action. Unlike chat messages, intake waits in a queue while the CoS is answering and goes in as soon as it is free. `create_packet` takes an optional `intake` tag; `todo:`/`issue:` sets the run's `source` and the new `RunRecord.sourceRef`. Runs also record `createdBy`, so to-do runs show as dispatch cards in the CoS view.
+- Each window links a to-do to the run whose `sourceRef` is its id, and ticks it off when `resultDone` is true. That means the result packet says `done`, or, before a summary exists, the run was merged.
+- `closedBy` remembers the run, so unticking by hand sticks.
+- While waiting, the to-do shows "With the Chief of Staff" (▶ comes back after 15 minutes in case nothing happened). Once linked, it shows `#<packet> · <run status>`.
+- The row's ⋯ menu keeps **Start directly with <project>'s agent**. The reminder notification's **Start task** also goes through the CoS.
+
+Verified with the real Claude CLI (Sonnet): a to-do intake became `billing-web/0001`, dispatched as a run with `source: todo` and `sourceRef` set to the to-do id. Tests: `test/intake.test.ts`, plus cases in `cos.test.ts` and `mcp.test.ts`.
 
 ## WP-14 GitHub issues as intake (M6) · Needs WP-08
 

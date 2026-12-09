@@ -97,6 +97,12 @@ describe('MCP server for the Chief of Staff (WP-07)', () => {
     expect((await call('nope')).body!.error.code).toBe(-32601);
   });
 
+  it('links a packet to the to-do or issue it came from (WP-13)', async () => {
+    await tool('create_packet', { project: 'api', title: 'Rate limit', goal: 'Add rate limiting.', intake: 'todo:t42' });
+    expect((await tool('dispatch', { packet_id: 'api/0001' })).error).toBe(false);
+    expect(sup.runs()[0]).toMatchObject({ source: 'todo', sourceRef: 't42', createdBy: 'cos' });
+  });
+
   it('plans and dispatches work: create_packet → dispatch → list_runs → get_project_status', async () => {
     expect((await tool('list_projects')).value).toMatchObject([{ id: 'api', default_agent: 'claude', finish_mode: 'local', active_runs: 0 }]);
 

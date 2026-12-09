@@ -16,8 +16,12 @@ export interface Todo {
   doneAt?: string;
   /** Set once the reminder has been shown, so it fires only once. */
   notifiedAt?: string;
-  /** Run started from this to-do with ▶. */
+  /** Run started from this to-do with ▶ (directly, or by the Chief of Staff). */
   runId?: string;
+  /** When ▶ handed it to the Chief of Staff; cleared once a run is linked. */
+  sentAt?: string;
+  /** The run whose finished result ticked this off, so unticking it by hand sticks. */
+  closedBy?: string;
   /** A focus block (spec §3.3, US-23): time set aside from `due` to `end`. It never pops up as a reminder. */
   kind?: 'focus';
   /** ISO end of a focus block. */
@@ -29,7 +33,7 @@ interface TodosFile {
   todos: Todo[];
 }
 
-export type TodoPatch = Partial<Pick<Todo, 'text' | 'projectId' | 'due' | 'done' | 'runId' | 'end'>>;
+export type TodoPatch = Partial<Pick<Todo, 'text' | 'projectId' | 'due' | 'done' | 'runId' | 'end' | 'sentAt' | 'closedBy'>>;
 
 /** To-dos and reminders in ~/MetaHarness/todos.json, shared by every window. */
 export class TodoStore extends EventEmitter {
@@ -105,6 +109,8 @@ export class TodoStore extends EventEmitter {
       setOrDelete(todo, 'doneAt', patch.done ? nowIso() : undefined);
     }
     if (patch.runId !== undefined) todo.runId = patch.runId;
+    if ('sentAt' in patch) setOrDelete(todo, 'sentAt', patch.sentAt || undefined);
+    if (patch.closedBy !== undefined) todo.closedBy = patch.closedBy;
     if (patch.end !== undefined && todo.kind === 'focus') todo.end = validDue(patch.end);
     if (todo.kind === 'focus' && (!todo.due || !todo.end || Date.parse(todo.end) <= Date.parse(todo.due))) {
       throw new Error('A focus block has to end after it starts.');

@@ -22,6 +22,7 @@ import { AppPanels } from './ui/appPanel';
 import { Port, StateHub } from './ui/hub';
 import { ScheduleStore } from './core/schedules';
 import { TodoStore } from './core/todos';
+import { resultDone, todoIntake, todoUpdates } from './core/intake';
 import { AgentInfo, KNOWN_MODELS, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
@@ -183,7 +184,10 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
   const remindersHub = new StateHub<RemindersRequest>(
     () => ({
-      todos: todos.list().map((t) => ({ ...t, runStatus: t.runId ? sup.get(t.runId)?.status : undefined })),
+      todos: todos.list().map((t) => {
+        const run = t.runId ? sup.get(t.runId) : undefined;
+        return { ...t, runStatus: run?.status, packetId: run?.packetId };
+      }),
       projects: registry.list().map((p) => ({ id: p.id, name: p.name, agent: p.defaultAgent })),
       schedules: schedules.list().map((s) => ({
         ...s,
@@ -286,6 +290,37 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     return project;
   };
 
+  /** ▶: the to-do goes to the Chief of Staff as intake; the run it dispatches links back (US-13). */
+  const sendTodo = async (id: string) => {
+    const todo = todos.get(id);
+    if (!todo) throw new Error('That to-do no longer exists.');
+    const project = todo.projectId ? registry.get(todo.projectId) : undefined;
+    if (!project) throw new Error('Pick a project for this to-do first, so the Chief of Staff knows where the work goes.');
+    await sup.cos('intake', todoIntake(todo, project));
+    todos.update(id, { sentAt: new Date().toISOString() });
+    panels.openCos();
+  };
+
+  // Link to-dos to the runs dispatched for them, and tick them off when the result is done.
+  let syncing = false;
+  const syncTodos = () => {
+    if (syncing || !sup.connected) return;
+    syncing = true;
+    try {
+      todos.reloadIfChanged();
+      const done = (run: RunRecord) => {
+        const repo = registry.get(run.projectId)?.repoPath;
+        return !!repo && resultDone(repo, run);
+      };
+      for (const u of todoUpdates(todos.list(), sup.runs(), done)) todos.update(u.id, u.patch);
+    } catch (err) {
+      out.appendLine(`to-do sync: ${(err as Error).message}`);
+    } finally {
+      syncing = false;
+    }
+  };
+  sup.on('change', syncTodos);
+
   const startTodo = async (id: string) => {
     const todo = todos.get(id);
     if (!todo) throw new Error('That to-do no longer exists.');
@@ -307,6 +342,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       case 'remove':
         return todos.remove(r.id);
       case 'start':
+        return sendTodo(r.id);
+      case 'startDirect':
         return startTodo(r.id);
       case 'openRun':
         return panels.open(r.runId);
@@ -337,7 +374,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     try {
       if (pick === 'Done') todos.update(id, { done: true });
       else if (pick === 'Snooze 10 min') todos.update(id, { due: new Date(Date.now() + SNOOZE_MS).toISOString() });
-      else if (pick === 'Start task') panels.open(await startTodo(id));
+      else if (pick === 'Start task') await sendTodo(id);
     } catch (err) {
       void vscode.window.showErrorMessage((err as Error).message);
     }

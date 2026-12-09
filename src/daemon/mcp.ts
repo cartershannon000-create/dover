@@ -8,7 +8,7 @@ import { findPacket, parseFrontmatter } from '../core/packets';
 import { HarnessPaths, repoPaths } from '../core/paths';
 import type { ProjectRegistry } from '../core/registry';
 import type { Supervisor } from '../core/supervisor';
-import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, RunRecord, RunStatus } from '../core/types';
+import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, RunRecord, RunSource, RunStatus } from '../core/types';
 
 // The Chief of Staff's tools (spec §4.7, D2, D11): an MCP server on 127.0.0.1, streamable HTTP,
 // with a bearer token made fresh each time the background process starts. The CoS sees projects
@@ -40,6 +40,12 @@ export interface McpDeps {
   registry: ProjectRegistry;
   paths: HarnessPaths;
   log?: (m: string) => void;
+}
+
+/** `todo:<id>` / `issue:<owner/repo#n>` from an intake message → the run's source and its link back. */
+export function intakeSource(tag: unknown): { source: RunSource; sourceRef?: string } {
+  const m = /^(todo|issue):(.+)$/.exec(String(tag ?? '').trim());
+  return m ? { source: m[1] as RunSource, sourceRef: m[2].trim() } : { source: 'chat' };
 }
 
 export class McpServer {
@@ -289,6 +295,7 @@ export class McpServer {
             agent: { type: 'string', enum: [...AGENT_KINDS], description: "Defaults to the project's agent." },
             model: str,
             depends_on: { ...strList, description: 'Packet ids ("project/0041") that must be done before this one can be dispatched.' },
+            intake: { type: 'string', description: 'The intake tag from the message this work came from ("todo:…" or "issue:…"), so Meta-Harness can link it. Omit for work the user typed to you.' },
           },
           required: ['project', 'title', 'goal'],
         },
@@ -305,7 +312,7 @@ export class McpServer {
             agent: a.agent ? (String(a.agent) as AgentKind) : undefined,
             model: a.model ? String(a.model) : undefined,
             dependsOn,
-            source: 'chat',
+            ...intakeSource(a.intake),
             createdBy: 'cos',
           });
           return { packet_id: `${p.id}/${res.packetId}`, file: res.file };

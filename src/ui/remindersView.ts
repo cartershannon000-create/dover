@@ -17,7 +17,7 @@ export interface ScheduleView extends Schedule {
 }
 
 export interface RemindersSnapshot {
-  todos: (Todo & { runStatus?: RunStatus })[];
+  todos: (Todo & { runStatus?: RunStatus; packetId?: string })[];
   projects: { id: string; name: string; agent?: AgentKind }[];
   schedules: ScheduleView[];
   readOnly: boolean;
@@ -27,8 +27,10 @@ export type RemindersRequest =
   | { action: 'add'; text: string; projectId?: string; due?: string; kind?: 'focus'; end?: string }
   | { action: 'update'; id: string; patch: TodoPatch }
   | { action: 'remove'; id: string }
-  /** Hand the to-do to its project's default agent as a new task. */
+  /** Hand the to-do to the Chief of Staff, which plans it and dispatches it (spec §4.12). */
   | { action: 'start'; id: string }
+  /** Skip the Chief of Staff: start the to-do as a task for its project's default agent. */
+  | { action: 'startDirect'; id: string }
   | { action: 'openRun'; runId: string }
   | { action: 'addSchedule'; schedule: ScheduleInput }
   | { action: 'updateSchedule'; id: string; patch: SchedulePatch }

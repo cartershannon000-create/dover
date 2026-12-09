@@ -363,6 +363,7 @@ The intent packet body becomes the first prompt. Where a CLI has no system-appen
 ### 4.12 Intake (D13)
 - **CoS chat:** typed in the center pane.
 - **To-do ▶:** sends `Intent for <project>: <to-do text>` to the CoS. The to-do is linked to the resulting packet ID and is checked off automatically when that result has `status: done`.
+  - *As built (WP-13):* intake messages carry a tag (`todo:<id>`, `issue:<owner/repo#n>`) that the CoS passes to `create_packet`'s `intake` field, which sets the run's `source` and `sourceRef`. Intake queues while the CoS is mid-turn. The link is made from the run's side, so the to-do is linked to its run (and through it to the packet). A direct start stays in the to-do's ⋯ menu.
 - **GitHub issues:**
   - Each project is polled every 15 minutes for its `issueLabel` (default `agent-ready`), using VS Code's built-in GitHub auth (`vscode.authentication`), with `gh` as a fallback.
   - New issues go to the CoS as intake messages.

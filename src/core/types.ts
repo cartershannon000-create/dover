@@ -62,6 +62,10 @@ export interface RunRecord {
   baseBranch?: string;
   status: RunStatus;
   source: RunSource;
+  /** What it came from: a to-do id, an issue (`owner/repo#12`), a schedule id. */
+  sourceRef?: string;
+  /** Who wrote its intent packet: the user directly, or the Chief of Staff. */
+  createdBy?: 'user' | 'cos';
   /** Higher runs first when several runs are queued (user > chat > issue > schedule). */
   priority: number;
   /** Shared .git dir; must stay writable for commits from the worktree. */

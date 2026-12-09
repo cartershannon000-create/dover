@@ -231,6 +231,8 @@ export class Supervisor extends EventEmitter {
       gitDir,
       status: 'queued',
       source,
+      sourceRef: fm.source_ref ?? undefined,
+      createdBy,
       priority: PRIORITY[source] ?? PRIORITY.user,
       pendingPrompt: prompt,
       firstTurn: true,

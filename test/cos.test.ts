@@ -125,4 +125,22 @@ describe('Chief of Staff (WP-08)', () => {
     cos.writeInstructions();
     expect(fs.readFileSync(agents, 'utf8')).toBe('# My own rules\n');
   });
+
+  it('queues intake (to-dos, issues) while it is answering, and sends each in turn (WP-13)', async () => {
+    const { adapter, cos } = setup();
+    adapter.hold = () => undefined;
+    cos.send('What is running?');
+    await waitFor(() => adapter.calls.length === 1 && !!adapter.hold);
+    expect(() => cos.send('another')).toThrow(/still answering/);
+    cos.intake('Intent for api: fix A');
+    cos.intake('Intent for web: fix B');
+    expect(cos.state().queued).toBe(2);
+    const release = adapter.hold!;
+    adapter.hold = undefined;
+    release();
+    await waitFor(() => adapter.calls.length === 3 && cos.state().status === 'idle');
+    expect(adapter.calls[1].opts.prompt).toBe('Intent for api: fix A');
+    expect(adapter.calls[2].opts.prompt).toBe('Intent for web: fix B');
+    expect(cos.state().queued).toBe(0);
+  });
 });

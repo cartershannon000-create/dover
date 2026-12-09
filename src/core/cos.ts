@@ -23,6 +23,8 @@ export interface CosState {
   events: HarnessEvent[];
   /** The last turn failed with this. */
   error?: string;
+  /** Intake messages (to-dos, issues) waiting for the current turn to end. */
+  queued?: number;
 }
 
 interface CosFile {
@@ -59,6 +61,7 @@ You are the user's chief of staff for software work across several projects. The
 - Create the packets, then dispatch them. Meta-Harness gives each run its own branch and worktree; over the concurrency cap a run waits in a queue, and that's fine.
 - If \`dispatch\` is refused because dispatch is paused, tell the user; don't retry.
 - When asked how things are going, use \`list_runs\` and \`read_result\` and answer from what they say.
+- Messages that start with "Intent for" come from the user's to-do list or GitHub issues, not from the user typing to you. Plan and dispatch them without waiting for a go-ahead, and pass their intake tag (\`todo:…\`, \`issue:…\`) to \`create_packet\` so Meta-Harness can link the work back.
 
 ## How you answer
 - Short and concrete. Say what you started (packet ids and titles), what is waiting on what, and what needs the user (reviews, merges, decisions).
@@ -70,6 +73,7 @@ export class ChiefOfStaff extends EventEmitter {
   private status: CosStatus = 'idle';
   private error?: string;
   private seq = 0;
+  private inbox: string[] = [];
 
   constructor(private readonly deps: CosDeps) {
     super();
@@ -116,7 +120,28 @@ export class ChiefOfStaff extends EventEmitter {
     const f = this.file();
     const day = this.today();
     const sameDay = f?.day === day;
-    return { day, agent: this.deps.settings().agent, status: this.status, sessionId: sameDay ? f?.sessionId : undefined, events: this.events(day), error: this.error };
+    return { day, agent: this.deps.settings().agent, status: this.status, sessionId: sameDay ? f?.sessionId : undefined, events: this.events(day), error: this.error, queued: this.inbox.length };
+  }
+
+  /**
+   * Work arriving from elsewhere (a to-do's ▶, a GitHub issue; spec §4.12). Unlike `send`, it waits
+   * its turn: it goes in as soon as the Chief of Staff is free.
+   */
+  intake(text: string): void {
+    if (!text.trim()) return;
+    this.inbox.push(text.trim());
+    this.drain();
+  }
+
+  private drain(): void {
+    if (this.status === 'running') return;
+    const next = this.inbox.shift();
+    if (next === undefined) return;
+    try {
+      this.send(next);
+    } catch (err) {
+      this.fail((err as Error).message);
+    }
   }
 
   /** Send the user's message. One turn at a time: a message while it's answering is refused. */
@@ -232,6 +257,7 @@ export class ChiefOfStaff extends EventEmitter {
   private setStatus(s: CosStatus): void {
     this.status = s;
     this.emit('state', this.state());
+    if (s === 'idle' && this.inbox.length) setImmediate(() => this.drain());
   }
 
   private record(body: HarnessEventBody): void {

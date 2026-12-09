@@ -157,6 +157,7 @@ export class DaemonServer {
           const cos = this.deps.cos;
           if (!cos) throw new Error('The Chief of Staff is not available.');
           if (m.action === 'send') cos.send(m.text ?? '');
+          else if (m.action === 'intake') cos.intake(m.text ?? '');
           else if (m.action === 'interrupt') cos.interrupt();
           else if (m.action === 'newSession') cos.newSession();
           return reply({ id: m.id, ok: true, value: cos.state() });

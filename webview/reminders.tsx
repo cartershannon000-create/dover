@@ -11,7 +11,10 @@ import { OpenRun } from './workspace';
 const ch = channel<ToReminders, unknown>('reminders');
 const req = requester<RemindersRequest>(ch);
 
-type Item = Todo & { runStatus?: RunStatus };
+type Item = Todo & { runStatus?: RunStatus; packetId?: string };
+
+/** How long a to-do shows "With the Chief of Staff" before ▶ comes back, in case it went nowhere. */
+const SENT_MS = 15 * 60_000;
 
 export function RemindersApp() {
   const [s, setS] = useState<RemindersSnapshot>();
@@ -35,7 +38,7 @@ export function RemindersApp() {
     req(r).then(
       (value) => {
         setError(undefined);
-        if (r.action === 'start' && typeof value === 'string') openRun(value);
+        if (r.action === 'startDirect' && typeof value === 'string') openRun(value);
       },
       (e: Error) => setError(e.message),
     );
@@ -102,7 +105,7 @@ export function RemindersApp() {
 
       {!selected && open.length === 0 && (
         <p className="empty muted">
-          Nothing to remember yet. Add a to-do above. Give it a time and it pops up as a reminder; give it a project and ▶ hands it to that project's agent.
+          Nothing to remember yet. Add a to-do above. Give it a time and it pops up as a reminder; give it a project and ▶ hands it to the Chief of Staff, which plans the work and starts an agent.
         </p>
       )}
 
@@ -522,6 +525,8 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
   const overdue = !t.done && t.due && Date.parse(t.due) <= Date.now();
   const openRun = useContext(OpenRun);
   const look = t.runStatus ? STATUS_LOOK[t.runStatus] : undefined;
+  const [menu, setMenu] = useState(false);
+  const sent = !t.runId && !!t.sentAt && Date.now() - Date.parse(t.sentAt) < SENT_MS;
   if (t.kind === 'focus') return <FocusRow t={t} project={project} act={act} />;
   return (
     <li className={`todo ${t.done ? 'is-done' : ''} ${overdue ? 'overdue' : ''}`}>
@@ -541,9 +546,15 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
           {t.due && project && ' · '}
           {project && <span>{project}</span>}
           {t.runId && look && (
-            <button className="run-link" onClick={() => openRun(t.runId!)}>
-              <span className={`dot ${look[0]}`} aria-hidden="true" /> {look[1]}
+            <button className="run-link" title={t.packetId ? `Packet ${t.packetId}: open its run` : 'Open its run'} onClick={() => openRun(t.runId!)}>
+              <span className={`dot ${look[0]}`} aria-hidden="true" /> {t.packetId ? `#${t.packetId} · ` : ''}
+              {look[1]}
             </button>
+          )}
+          {sent && !t.done && (
+            <span className="with-cos">
+              <span className="dot live" aria-hidden="true" /> With the Chief of Staff
+            </span>
           )}
         </span>
       </div>
@@ -553,10 +564,24 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
             Snooze
           </button>
         )}
-        {!t.done && !readOnly && project && !t.runId && (
-          <button className="quiet start" title={`Start this as a task for ${project}'s agent`} onClick={() => act({ action: 'start', id: t.id })}>
+        {!t.done && !readOnly && project && !t.runId && !sent && (
+          <button className="quiet start" title={`Send to the Chief of Staff: it plans the work for ${project} and starts it`} onClick={() => act({ action: 'start', id: t.id })}>
             ▶
           </button>
+        )}
+        {!t.done && !readOnly && project && !t.runId && (
+          <span className="more">
+            <button className="quiet" aria-label={`More actions for "${t.text}"`} aria-expanded={menu} onClick={() => setMenu(!menu)}>
+              ⋯
+            </button>
+            {menu && (
+              <div className="menu glass" role="menu" onMouseLeave={() => setMenu(false)}>
+                <button role="menuitem" className="quiet" title="Skip the Chief of Staff: the to-do text becomes the agent's first message" onClick={() => (setMenu(false), act({ action: 'startDirect', id: t.id }))}>
+                  Start directly with {project}'s agent
+                </button>
+              </div>
+            )}
+          </span>
         )}
         <button className="quiet remove" title="Delete" aria-label={`Delete "${t.text}"`} onClick={() => act({ action: 'remove', id: t.id })}>
           ✕
@@ -707,6 +732,11 @@ const CSS = `
 .todo:hover .todo-actions, .todo:focus-within .todo-actions, .todo.overdue .todo-actions { opacity: 1; }
 .todo-actions button { padding: 2px 7px; font-size: 12px; }
 .start { color: var(--fern); }
+.todo-actions .more { position: relative; }
+.todo-actions .menu { position: absolute; right: 0; top: 24px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
+.todo-actions .menu button { padding: 6px 10px; text-align: left; border-radius: 8px; }
+.todo:has(.menu) .todo-actions { opacity: 1; }
+.with-cos { display: inline-flex; align-items: center; gap: 5px; padding: 0 6px; color: var(--moss); }
 .done-toggle { font-size: 11.5px; margin: 2px 0 4px; }
 button { white-space: nowrap; }
 `;

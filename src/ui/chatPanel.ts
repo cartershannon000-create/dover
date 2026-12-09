@@ -239,7 +239,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   private cosRuns(): CosRun[] {
     return this.sup
       .runs()
-      .filter((r) => r.source === 'chat')
+      .filter((r) => r.createdBy === 'cos' || r.source === 'chat')
       .map((r) => ({ runId: r.runId, packetId: r.packetId, title: r.title, project: this.registry.get(r.projectId)?.name ?? r.projectId, agent: r.agent, status: r.status, outcome: r.outcome }));
   }
 
