@@ -8,7 +8,9 @@ import { findPacket, parseFrontmatter } from '../core/packets';
 import { HarnessPaths, repoPaths } from '../core/paths';
 import type { ProjectRegistry } from '../core/registry';
 import type { Supervisor } from '../core/supervisor';
-import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, RunRecord, RunSource, RunStatus } from '../core/types';
+import type { Todo, TodoStore } from '../core/todos';
+import { resolveDue } from '../core/when';
+import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, RunRecord, RunSource, RunStatus } from '../core/types';
 
 // The Chief of Staff's tools (spec §4.7, D2, D11): an MCP server on 127.0.0.1, streamable HTTP,
 // with a bearer token made fresh each time the background process starts. The CoS sees projects
@@ -39,6 +41,10 @@ export interface McpDeps {
   sup: Supervisor;
   registry: ProjectRegistry;
   paths: HarnessPaths;
+  /** The user's Reminders (to-dos, reminders, focus blocks), shared with every window. */
+  todos?: TodoStore;
+  /** Tell the windows a shared file changed (they reload and redraw). */
+  changed?: (what: 'todos' | 'projects') => void;
   log?: (m: string) => void;
 }
 
@@ -129,7 +135,7 @@ export class McpServer {
     const batch = Array.isArray(body);
     const msgs = (batch ? body : [body]) as Json[];
     const runId = /^\/mcp\/run\/([^/?]+)/.exec(req.url)?.[1];
-    const tools = runId ? [this.approveTool(decodeURIComponent(runId))] : this.tools;
+    const tools = runId ? this.runTools(decodeURIComponent(runId)) : this.tools;
     const replies = (await Promise.all(msgs.map((m) => this.rpc(m, tools)))).filter((r): r is Json => r !== undefined);
     const headers: Record<string, string> = {};
     if (msgs.some((m) => m.method === 'initialize')) headers['Mcp-Session-Id'] = randomUUID();
@@ -152,7 +158,7 @@ export class McpServer {
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
           instructions:
-            'Meta-Harness: plan work as intent packets (create_packet), then start them (dispatch). Each run gets its own git worktree and branch; you never touch repositories directly. Check progress with list_runs and get_project_status, and read finished work with read_result.',
+            'Meta-Harness: plan work as intent packets (create_packet), then start them (dispatch). Each run gets its own git worktree and branch. Check progress with list_runs and get_project_status, and read finished work with read_result. The user\'s Reminders (to-dos, timed reminders, focus blocks) are yours to add to: add_reminder, list_reminders, update_reminder, complete_reminder, add_focus_block.',
         });
       }
       case 'ping':
@@ -225,13 +231,207 @@ export class McpServer {
       name: 'approve',
       description: 'Ask the user whether a tool may run.',
       inputSchema: { type: 'object', properties: { tool_name: str, input: { type: 'object' }, tool_use_id: str }, required: ['tool_name'] },
-      run: async (a) => this.deps.sup.requestApproval(runId, String(a.tool_name ?? 'tool'), a.input ?? {}),
+      run: async (a) => {
+        // Meta-Harness's own tools (Reminders) need no OK: they only add to the user's list.
+        if (/^mcp__metaharness__/.test(String(a.tool_name ?? ''))) return { behavior: 'allow', updatedInput: a.input ?? {} };
+        return this.deps.sup.requestApproval(runId, String(a.tool_name ?? 'tool'), a.input ?? {});
+      },
     };
+  }
+
+  /** One project run's endpoint: the Reminders tools, plus the permission prompt in "ask" projects. */
+  private runTools(runId: string): Tool[] {
+    const run = this.deps.sup.get(runId);
+    const project = run ? this.deps.registry.get(run.projectId) : undefined;
+    const ask = !run || project?.permissionProfile === 'ask';
+    return [...(ask ? [this.approveTool(runId)] : []), ...this.reminderTools(`run:${runId}`, run?.projectId)];
+  }
+
+  // ------------------------------------------------------------------ reminders
+
+  private todoStore(): TodoStore {
+    if (!this.deps.todos) throw new ToolError('Reminders are not available here.');
+    this.deps.todos.reloadIfChanged();
+    return this.deps.todos;
+  }
+
+  private todoView(t: Todo) {
+    const local = (iso?: string) => (iso ? new Date(iso).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : undefined);
+    return {
+      id: t.id,
+      text: t.text,
+      project: t.projectId,
+      kind: t.kind === 'focus' ? 'focus_block' : t.due ? 'reminder' : 'todo',
+      due: t.due,
+      due_local: local(t.due),
+      end: t.end,
+      done: t.done,
+      added_by: t.by === 'cos' ? 'chief_of_staff' : t.by?.startsWith('run:') ? 'agent' : 'user',
+      task_run: t.runId,
+    };
+  }
+
+  /**
+   * Tools on the user's Reminders. `by` marks what this caller adds ('cos' or 'run:<id>'); a run's
+   * agent can change and remove only what it added, the Chief of Staff can also reschedule and tick
+   * off the user's own, and nothing removes a to-do the user wrote.
+   */
+  private reminderTools(by: string, defaultProject?: string): Tool[] {
+    const own = (t: Todo) => t.by === by;
+    const mayChange = (t: Todo) => by === 'cos' || own(t);
+    const find = (id: unknown) => {
+      const t = this.todoStore().get(String(id ?? ''));
+      if (!t) throw new ToolError(`No reminder ${String(id)}. Call list_reminders for the ids.`);
+      return t;
+    };
+    const projectId = (v: unknown) => (v ? this.project(v).id : defaultProject);
+    const changed = () => this.deps.changed?.('todos');
+    const when = (v: unknown) => {
+      try {
+        return resolveDue(String(v));
+      } catch (err) {
+        throw new ToolError((err as Error).message);
+      }
+    };
+    const dueHelp = 'When: ISO 8601 with offset, or words in the user\'s local time ("tomorrow 3pm", "in 2 hours", "friday", "dec 15 9am", "eod").';
+    return [
+      {
+        name: 'list_reminders',
+        description: "The user's open to-dos, reminders and focus blocks (and done ones if asked), with the current local time to plan against.",
+        inputSchema: { type: 'object', properties: { include_done: { type: 'boolean' }, project: str } },
+        run: async (a) => {
+          const p = a.project ? this.project(a.project).id : undefined;
+          const now = new Date();
+          return {
+            now: now.toISOString(),
+            now_local: now.toString(),
+            reminders: this.todoStore()
+              .list()
+              .filter((t) => (a.include_done || !t.done) && (!p || t.projectId === p))
+              .map((t) => this.todoView(t)),
+          };
+        },
+      },
+      {
+        name: 'add_reminder',
+        description: `Put something on the user's Reminders list, where they see it straight away. Give \`due\` to make it a timed reminder that pops up then; leave it out for a plain to-do. Use it when the user asks to be reminded or wants an action item, and for follow-ups only the user can do. ${dueHelp}`,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            text: { type: 'string', description: 'Short and actionable: "Review the token refresh PR".' },
+            due: { type: 'string', description: dueHelp },
+            project: { type: 'string', description: 'Project id or name it belongs to.' },
+          },
+          required: ['text'],
+        },
+        run: async (a) => {
+          const todo = this.todoStore().add({ text: String(a.text ?? ''), due: a.due ? when(a.due) : undefined, projectId: projectId(a.project), by });
+          changed();
+          return this.todoView(todo);
+        },
+      },
+      {
+        name: 'add_focus_block',
+        description: `Block time in the user's week for focused work (it shows on their Reminders calendar and never pops up). ${dueHelp}`,
+        inputSchema: { type: 'object', properties: { title: str, start: str, end: str, project: str }, required: ['title', 'start', 'end'] },
+        run: async (a) => {
+          const todo = this.todoStore().add({ text: String(a.title ?? ''), kind: 'focus', due: when(a.start), end: when(a.end), projectId: projectId(a.project), by });
+          changed();
+          return this.todoView(todo);
+        },
+      },
+      {
+        name: 'update_reminder',
+        description: `Change a reminder's text, time or project. ${by === 'cos' ? "You may reschedule the user's own reminders when they ask." : 'Only reminders you added.'} Pass due "" to clear the time.`,
+        inputSchema: { type: 'object', properties: { id: str, text: str, due: str, project: str }, required: ['id'] },
+        run: async (a) => {
+          const t = find(a.id);
+          if (!mayChange(t)) throw new ToolError('That reminder is the user\'s own; only they can change it.');
+          const patch: Parameters<TodoStore['update']>[1] = {};
+          if (a.text !== undefined) patch.text = String(a.text);
+          if (a.due !== undefined) patch.due = String(a.due).trim() ? when(a.due) : undefined;
+          if (a.project !== undefined) patch.projectId = a.project ? this.project(a.project).id : undefined;
+          const todo = this.todoStore().update(t.id, patch);
+          changed();
+          return this.todoView(todo);
+        },
+      },
+      {
+        name: 'complete_reminder',
+        description: 'Tick a reminder off (done: true, the default) or reopen it (done: false).',
+        inputSchema: { type: 'object', properties: { id: str, done: { type: 'boolean' } }, required: ['id'] },
+        run: async (a) => {
+          const t = find(a.id);
+          if (!mayChange(t)) throw new ToolError('That reminder is the user\'s own; only they can tick it off.');
+          const todo = this.todoStore().update(t.id, { done: a.done !== false });
+          changed();
+          return this.todoView(todo);
+        },
+      },
+      {
+        name: 'remove_reminder',
+        description: 'Delete a reminder you added by mistake. Never the user\'s own: tick those off instead.',
+        inputSchema: { type: 'object', properties: { id: str }, required: ['id'] },
+        run: async (a) => {
+          const t = find(a.id);
+          if (!t.by || (by !== 'cos' && !own(t))) throw new ToolError('Only reminders an agent added can be removed. Tick the user\'s own off with complete_reminder.');
+          this.todoStore().remove(t.id);
+          changed();
+          return { removed: t.id };
+        },
+      },
+    ];
   }
 
   private defineTools(): Tool[] {
     const { sup, registry } = this.deps;
     return [
+      ...this.reminderTools('cos'),
+      {
+        name: 'add_project',
+        description:
+          "Add a git repository on this machine to the user's workspace so work can be planned and dispatched there. Only when the user asks for it, or clearly means it.",
+        inputSchema: {
+          type: 'object',
+          properties: {
+            folder: { type: 'string', description: 'Absolute path to the repository (or a folder inside it).' },
+            name: str,
+            agent: { type: 'string', enum: [...AGENT_KINDS], description: 'Default agent for its tasks; defaults to claude.' },
+            finish_mode: { type: 'string', enum: ['local', 'pr'], description: 'local: the user reviews and merges here (default). pr: agents open pull requests.' },
+          },
+          required: ['folder'],
+        },
+        run: async (a) => {
+          const folder = String(a.folder ?? '').trim();
+          if (!folder || !path.isAbsolute(folder)) throw new ToolError('Give the absolute path to the repository.');
+          let p;
+          try {
+            p = await registry.add({
+              folder,
+              name: a.name ? String(a.name) : undefined,
+              defaultAgent: a.agent ? (String(a.agent) as AgentKind) : 'claude',
+              finishMode: (a.finish_mode === 'pr' ? 'pr' : 'local') as FinishMode,
+              permissionProfile: 'auto',
+            });
+          } catch (err) {
+            throw new ToolError((err as Error).message);
+          }
+          this.deps.changed?.('projects');
+          return { id: p.id, name: p.name, folder: p.repoPath, default_agent: p.defaultAgent, finish_mode: p.finishMode };
+        },
+      },
+      {
+        name: 'remove_project',
+        description: "Take a project out of the user's workspace (its files, history and branches stay on disk). Only when the user asks. Refused while its agents are running.",
+        inputSchema: { type: 'object', properties: { project: str }, required: ['project'] },
+        run: async (a) => {
+          const p = this.project(a.project);
+          if (sup.activeCount(p.id) > 0) throw new ToolError(`${p.name} has agents running. Stop or cancel them first.`);
+          registry.remove(p.id);
+          this.deps.changed?.('projects');
+          return { removed: p.id };
+        },
+      },
       {
         name: 'list_projects',
         description: 'Projects Meta-Harness manages: id, name, default agent, how work is finished (local review or pull request), and run counts.',
@@ -338,7 +538,7 @@ export class McpServer {
       },
       {
         name: 'cancel',
-        description: 'Stop a run for good. Its work stays on its branch; the user decides what to do with it.',
+        description: "Close a task: stop its run for good. Its work stays on its branch; the user decides what to do with it. Use it when a task is no longer needed or was started by mistake, not for tasks waiting on the user's review.",
         inputSchema: { type: 'object', properties: { run_id: str }, required: ['run_id'] },
         run: async (a) => {
           const run = sup.get(String(a.run_id ?? ''));

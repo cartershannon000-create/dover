@@ -46,8 +46,12 @@ export interface SupervisorDeps {
   log?: (msg: string) => void;
   /** GitHub CLI runner for PR finish (§4.9); defaults to the real `gh`. */
   gh?: GhRunner;
-  /** For "ask" projects: an MCP config whose server routes this run's permission prompts here (§4.6). */
-  approvalConfig?: (runId: string) => { configFile: string; tool: string } | undefined;
+  /**
+   * Meta-Harness's tools for one run: an MCP config for its own endpoint, which offers the user's
+   * Reminders (add_reminder and friends) and, in "ask" projects, the permission-prompt tool that
+   * routes prompts here (§4.6). `bridge` is the same server over stdio, for Codex.
+   */
+  runTools?: (runId: string) => { configFile: string; tool: string; bridge?: StartOpts['mcpBridge'] } | undefined;
 }
 
 export type ApprovalDecision = 'once' | 'session' | 'deny';
@@ -724,7 +728,12 @@ export class Supervisor extends EventEmitter {
       systemAppend: run.firstTurn ? this.buildHandoff(project, run) : undefined,
     };
     const adapter = this.deps.adapters[run.agent];
-    if (project.permissionProfile === 'ask' && adapter.capabilities.permissionRouting) opts.approvals = this.deps.approvalConfig?.(run.runId);
+    const tools = this.deps.runTools?.(run.runId);
+    if (tools) {
+      if (project.permissionProfile === 'ask' && adapter.capabilities.permissionRouting) opts.approvals = tools;
+      else opts.mcpConfigFile = tools.configFile;
+      if (tools.bridge) opts.mcpBridge = tools.bridge;
+    }
     this.deps.state.patch(run.runId, { status: 'starting', pendingPrompt: undefined, inFlightPrompt: prompt, firstTurn: false });
     let agentRun: AgentRun;
     try {
@@ -819,6 +828,11 @@ export class Supervisor extends EventEmitter {
         project.finishMode === 'pr'
           ? '- When the task is complete: push the branch and open a pull request with `gh pr create` (clear title and body). Put the PR URL in your final message.'
           : '- When the task is complete: commit locally. Do not push; the owner reviews and merges locally.',
+        ...(this.deps.runTools
+          ? [
+              "- If you leave something for the owner to do or check (a decision, a follow-up, a date), add it to their Reminders with the metaharness `add_reminder` tool (a due time in words is fine: \"tomorrow 9am\"). Don't use it for your own steps.",
+            ]
+          : []),
       ].join('\n'),
     );
     const ctx = repoPaths.context(repo);

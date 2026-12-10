@@ -13,7 +13,7 @@ The spec is `docs/spec.md`, and the remaining work is in `docs/BACKLOG.md`. CLI 
 | M2: other adapters | Codex adapter written (needs its item events verified); Cursor and Copilot are placeholders |
 | M3: finish flows | **Built.** Finish → diff review → merge/discard (local), PR detection + 10-minute polling + cleanup (PR), worktree cleanup that never discards uncommitted work. Caps/queue/lock/kill switch/audit landed in M1 |
 | M5: summaries | **Built.** Session summaries (result packets + CONTEXT.md after every task), History of every finished task, daily per-project summaries and a cross-project digest at 18:00 or on Close Day |
-| M4: Chief of Staff | **Built.** MCP tool server in the background process; CoS chat that plans packets and dispatches them, with live cards |
+| M4: Chief of Staff | **Built.** MCP tool server in the background process; CoS chat that plans packets and dispatches them, with live cards. It keeps your Reminders (adds, reschedules, ticks off), adds and removes projects, and closes tasks; task agents can add reminders too (WP-25) |
 | M6, M7 | Calendars still to come. Built: reminders, to-dos (▶ goes to the Chief of Staff), GitHub-issue intake, the week strip, focus blocks, schedules, release CI (VSIX on tag), Check for Updates. Remaining work: docs/BACKLOG.md |
 
 ## Develop (macOS)
@@ -32,7 +32,7 @@ Open this folder in VS Code and press **F5** ("Run Meta-Harness") to start an Ex
     npm run build && npm run preview          # every page
     npm run preview -- tab-900 sidebar         # only names containing these
 
-This renders each pane with mock data to `preview-out/*.png` (Meta-Harness tab at 1400, 900 and 520 px; side-bar sections at 340 px; empty and connecting states) using headless Chrome or Edge. Set `CHROME_PATH` to use another browser. A scenario can list `click` selectors to show a menu or form open. The mock data is in `scripts/preview/fixtures.ts` and is typed against the real messages, so a protocol change breaks `npm run typecheck` until the fixtures follow.
+This renders each pane with mock data to `preview-out/*.png` (Meta-Harness tab at 1400, 900 and 520 px; side-bar sections at 340 px; empty and connecting states) using headless Chrome or Edge. Set `CHROME_PATH` to use another browser. A scenario can list `click` selectors to show a menu or form open, and `type` text into a field. The mock data is in `scripts/preview/fixtures.ts` and is typed against the real messages, so a protocol change breaks `npm run typecheck` until the fixtures follow.
 
 ## Try it in a sandbox
 

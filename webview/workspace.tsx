@@ -18,7 +18,7 @@ export const OpenCos = createContext<() => void>(() => void req({ action: 'openC
 
 const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
 const FINISHED: RunStatus[] = ['done', 'cancelled'];
-type ProjectWithRuns = Project & { runs: RunRecord[] };
+type ProjectWithRuns = WorkspaceSnapshot['projects'][number];
 
 export function WorkspaceApp() {
   const [s, setS] = useState<WorkspaceSnapshot>();
@@ -136,9 +136,11 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
 
   const act = (r: WorkspaceRequest) => req(r).catch((e: Error) => setError(e.message));
   const openProject = useContext(OpenProject);
+  const openCos = useContext(OpenCos);
+  const working = !!p.cosDoing || open.some((r) => ['starting', 'running', 'queued'].includes(r.status));
 
   return (
-    <section className="glass project" aria-label={p.name}>
+    <section className={`glass project ${working ? 'live' : ''}`} aria-label={p.name} aria-busy={working}>
       <div className="project-head">
         <div
           className="project-title"
@@ -190,6 +192,15 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
         )}
       </div>
 
+      {p.cosDoing && (
+        <button type="button" className="live-line" title="The Chief of Staff is working on this project. Open its conversation" onClick={openCos}>
+          <span className="ico cos mini" aria-hidden="true">
+            ✦
+          </span>
+          <span className="live-who">Chief of Staff</span>
+          <span className="live-what shimmer">{p.cosDoing}</span>
+        </button>
+      )}
       {composing && <NewTask p={p} agents={agents} onDone={() => setComposing(false)} />}
       {error && (
         <div className="notice error" role="alert" onClick={() => setError(undefined)}>
@@ -200,7 +211,7 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
       {open.length > 0 && (
         <ul className="runs">
           {open.map((r) => (
-            <RunRow key={r.runId} r={r} agents={agents} readOnly={readOnly} onError={setError} />
+            <RunRow key={r.runId} r={r} doing={p.activity?.[r.runId]} agents={agents} readOnly={readOnly} onError={setError} />
           ))}
         </ul>
       )}
@@ -254,7 +265,7 @@ function nextStep(r: RunRecord): [RunCommand, string] | undefined {
   }
 }
 
-function RunRow({ r, agents, readOnly, onError }: { r: RunRecord; agents: AgentInfo[] | null; readOnly: boolean; onError: (m: string) => void }) {
+function RunRow({ r, doing, agents, readOnly, onError }: { r: RunRecord; doing?: string; agents: AgentInfo[] | null; readOnly: boolean; onError: (m: string) => void }) {
   const [dot, word] = STATUS_LOOK[r.status] ?? ['', r.status];
   const label = (r.outcome && OUTCOME_WORD[r.outcome]) || word;
   const step = readOnly ? undefined : nextStep(r);
@@ -276,7 +287,7 @@ function RunRow({ r, agents, readOnly, onError }: { r: RunRecord; agents: AgentI
           <span className="packet">{r.packetId}</span> {r.title}
         </span>
         <span className="run-meta">
-          {label} · {agent}
+          {doing ? <span className="shimmer" title={`${label} · ${agent}`}>{doing}</span> : <>{label} · {agent}</>}
           {r.lastError && ['failed', 'stalled'].includes(r.status) ? <span className="err-hint" title={r.lastError}> · {r.lastError}</span> : null}
         </span>
       </span>
@@ -623,8 +634,15 @@ const CSS = `
 .cos-go { color: var(--faint); font-size: 16px; line-height: 1; }
 .connecting { margin: 0 4px; font-size: 12px; color: var(--lichen); display: flex; align-items: center; gap: 7px; }
 .connecting .dot { animation: mh-pulse 1.4s ease-in-out infinite; }
-@keyframes mh-pulse { 50% { opacity: 0.35; } }
-@media (prefers-reduced-motion: reduce) { .connecting .dot { animation: none; } }
+
+/* Live: a project someone is working on glows faintly and says what is happening. */
+.project.live { box-shadow: inset 0 1px 0 var(--dew), 0 0 0 1px rgba(31, 138, 85, 0.22), 0 18px 40px -24px rgba(31, 138, 85, 0.35); }
+.live-line { width: 100%; display: flex; align-items: center; gap: 7px; margin: 8px 0 2px; padding: 6px 9px; border-radius: 10px; background: rgba(0, 0, 0, 0.035); box-shadow: none; font-weight: 400; font-size: 12px; text-align: left; min-width: 0; }
+.live-line:hover { background: rgba(0, 0, 0, 0.06); box-shadow: none; }
+.ico.cos.mini { width: 16px; height: 16px; font-size: 9px; border-radius: 5px; flex: none; }
+.live-who { flex: none; font-weight: 500; color: var(--moss); }
+.live-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shimmer { background: linear-gradient(90deg, var(--lichen) 0%, var(--lichen) 40%, #c7c7cc 50%, var(--lichen) 60%, var(--lichen) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mh-shimmer 2.2s linear infinite; }
 button { white-space: nowrap; }
 
 .new-task { margin-top: 10px; padding: 10px 0 2px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
@@ -664,4 +682,10 @@ button { white-space: nowrap; }
 .agents li:hover .make-main, .make-main:focus-visible { opacity: 1; }
 `;
 
-export const WORKSPACE_CSS = scope(CSS, '.ws');
+const MOTION = `
+@keyframes mh-pulse { 50% { opacity: 0.35; } }
+@keyframes mh-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .ws .connecting .dot, .ws .shimmer { animation: none; } .ws .shimmer { color: var(--lichen); background: none; } }
+`;
+
+export const WORKSPACE_CSS = scope(CSS, '.ws') + MOTION;

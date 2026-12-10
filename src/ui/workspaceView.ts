@@ -37,7 +37,14 @@ export const KNOWN_MODELS: Record<AgentKind, { id: string; label: string }[]> = 
 };
 
 export interface WorkspaceSnapshot {
-  projects: (Project & { runs: RunRecord[] })[];
+  /** Ordered: being worked on, then waiting on you, then the rest (projectOrder.ts). */
+  projects: (Project & {
+    runs: RunRecord[];
+    /** What each working run is doing right now, in words ("Read session.ts"), by run id. */
+    activity?: Record<string, string>;
+    /** What the Chief of Staff is doing in this project right now. */
+    cosDoing?: string;
+  })[];
   /** null while the CLIs are being detected. */
   agents: AgentInfo[] | null;
   paused: boolean;

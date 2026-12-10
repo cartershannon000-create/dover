@@ -86,7 +86,7 @@ beforeEach(async () => {
     audit: new AuditLog(paths),
     adapters,
     settings: () => ({ maxRunning: 4, maxPerProject: 2, maxResumeAttempts: 3 }),
-    approvalConfig: (runId) => server?.writeRunConfig(runId),
+    runTools: (runId) => server?.writeRunConfig(runId),
   });
   mcp = server = new McpServer({ sup, registry, paths });
   await mcp.listen();
@@ -117,14 +117,22 @@ describe('Approval Drawer (WP-12)', () => {
     expect(config.mcpServers.metaharness.url).toBe(`${mcp.url}/run/${run.runId}`);
     if (process.platform !== 'win32') expect(fs.statSync(turn.opts.approvals!.configFile).mode & 0o777).toBe(0o600);
 
-    // The run endpoint offers approve and nothing else: no CoS tools leak to a project agent.
+    // The run endpoint offers approve and the Reminders tools: no CoS tools leak to a project agent.
     const tools = (await rpc(config.mcpServers.metaharness.url, 'tools/list')).result.tools.map((t: { name: string }) => t.name);
-    expect(tools).toEqual(['approve']);
+    expect(tools).toEqual(['approve', 'list_reminders', 'add_reminder', 'add_focus_block', 'update_reminder', 'complete_reminder', 'remove_reminder']);
+    // Its own Reminders tools need no OK.
+    const ok = await rpc(config.mcpServers.metaharness.url, 'tools/call', { name: 'approve', arguments: { tool_name: 'mcp__metaharness__add_reminder', input: { text: 'x' } } });
+    expect(JSON.parse(ok.result.content[0].text)).toMatchObject({ behavior: 'allow' });
   });
 
-  it('leaves "auto" projects alone', async () => {
-    const { turn } = await startAsk('auto');
+  it('leaves "auto" projects without the prompt tool, but with Reminders', async () => {
+    const { run, turn } = await startAsk('auto');
     expect(turn.opts.approvals).toBeUndefined();
+    const config = JSON.parse(fs.readFileSync(turn.opts.mcpConfigFile!, 'utf8'));
+    const tools = (await rpc(config.mcpServers.metaharness.url, 'tools/list')).result.tools.map((t: { name: string }) => t.name);
+    expect(tools).toEqual(['list_reminders', 'add_reminder', 'add_focus_block', 'update_reminder', 'complete_reminder', 'remove_reminder']);
+    expect(turn.opts.systemAppend).toContain('add_reminder');
+    void run;
   });
 
   it('waits for the answer: allow once, then deny with a message', async () => {

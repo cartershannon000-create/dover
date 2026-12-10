@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import type { HarnessEvent } from '../src/core/types';
 import { Markdown, type LinkHandler } from './markdown';
+import { harnessTool, stepWords } from '../src/core/stepWords';
 
 // A conversation drawn the way Claude and Legora show agent work: your message, then one quiet
 // "working" block that folds the agent's steps (tool calls, its narration between them, its
@@ -242,95 +243,19 @@ function TextStep({ step, onLink }: { step: Extract<Step, { kind: 'note' | 'thin
 
 // ---------------------------------------------------------------- tool calls in words
 
-const base = (p: unknown) =>
-  String(p ?? '')
-    .split(/[\\/]/)
-    .filter(Boolean)
-    .pop() ?? '';
 const clip = (s: unknown, n = 60) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length > n ? `${t.slice(0, n - 1)}…` : t;
 };
-const host = (u: unknown) => {
-  try {
-    return new URL(String(u)).host.replace(/^www\./, '');
-  } catch {
-    return clip(u, 40);
-  }
-};
 const firstLine = (s: string) => clip(s.split('\n').find((l) => l.trim()) ?? '', 80);
-const parseJson = (s?: string): Record<string, any> | undefined => {
-  try {
-    return s ? JSON.parse(s) : undefined;
-  } catch {
-    return undefined;
-  }
-};
 
-/** The Meta-Harness tool behind a CLI's name for it: "mcp__metaharness__dispatch" (Claude), "metaharness.dispatch" (Codex). */
-export function harnessTool(name: string): string | undefined {
-  const m = name.match(/^(?:mcp__metaharness__|metaharness[.:/])(.+)$/);
-  return m?.[1];
-}
+export { harnessTool };
 
-/** A tool call as a short sentence, plus a muted detail (a path, a count). */
+/** A tool call as a short sentence, plus a muted detail (a path, a count); shell commands set in code. */
 export function describe(call: ToolCall, result?: ToolResult): { text: string; node?: ReactNode; detail?: string } {
-  const i = (call.input ?? {}) as Record<string, any>;
-  const lines = result?.output ? result.output.split('\n').filter((l) => l.trim()).length : 0;
-  const mh = harnessTool(call.name);
-  if (mh) {
-    const out = parseJson(result?.output);
-    const words: Record<string, string> = {
-      list_projects: 'Looked over your projects',
-      get_project_status: `Read ${i.project ?? 'a project'}'s notes and open work`,
-      create_packet: `Wrote a brief: ${clip(i.title, 50)}`,
-      dispatch: out?.rejected ? `Didn't start ${i.packet_id ?? 'a task'}: ${clip(out.rejected, 60)}` : `Started ${i.packet_id ?? 'a task'}`,
-      list_runs: i.project ? `Checked ${i.project}'s tasks` : 'Checked the tasks',
-      read_result: `Read the result of ${i.packet_id ?? 'a task'}`,
-      cancel: 'Cancelled a task',
-    };
-    return { text: words[mh] ?? mh.replace(/_/g, ' '), detail: mh === 'create_packet' && out?.packet_id ? String(out.packet_id) : undefined };
-  }
-  const mcp = call.name.match(/^mcp__([^_]+(?:_[^_]+)*)__(.+)$/);
-  if (mcp) return { text: `Used ${mcp[2].replace(/_/g, ' ')}`, detail: mcp[1] };
-  switch (call.name) {
-    case 'Read':
-      return { text: `Read ${base(i.file_path) || 'a file'}` };
-    case 'Write':
-      return { text: `Wrote ${base(i.file_path) || 'a file'}` };
-    case 'Edit':
-    case 'MultiEdit':
-      return { text: `Edited ${base(i.file_path) || 'a file'}` };
-    case 'NotebookEdit':
-      return { text: `Edited ${base(i.notebook_path) || 'a notebook'}` };
-    case 'Grep':
-      return { text: `Searched for “${clip(i.pattern, 40)}”`, detail: result ? `${lines} match${lines === 1 ? '' : 'es'}` : base(i.path) || undefined };
-    case 'Glob':
-      return { text: `Looked for ${clip(i.pattern, 40)}`, detail: result ? `${lines} file${lines === 1 ? '' : 's'}` : undefined };
-    case 'LS':
-      return { text: `Listed ${base(i.path) || 'a folder'}` };
-    case 'Bash':
-    case 'shell': {
-      const cmd = Array.isArray(i.command) ? i.command.join(' ') : i.command;
-      return { text: `Ran ${clip(cmd, 48)}`, node: <>Ran <code>{clip(cmd, 48)}</code></> };
-    }
-    case 'WebFetch':
-      return { text: `Read ${host(i.url)}` };
-    case 'WebSearch':
-    case 'web_search':
-      return { text: `Searched the web for “${clip(i.query, 40)}”` };
-    case 'Task':
-    case 'Agent':
-      return { text: `Handed off: ${clip(i.description ?? i.prompt, 50)}` };
-    case 'TodoWrite':
-      return { text: 'Updated its plan' };
-    case 'file_change': {
-      const files = Array.isArray(i.changes) ? i.changes.map((c: any) => base(c.path)).filter(Boolean) : [];
-      return { text: files.length === 1 ? `Edited ${files[0]}` : `Edited ${files.length || 'some'} files`, detail: files.length > 1 ? clip(files.join(', '), 50) : undefined };
-    }
-    default:
-      return { text: call.name };
-  }
+  const w = stepWords(call.name, call.input, result?.output);
+  if (w.command !== undefined) return { ...w, node: <>Ran <code>{w.command}</code></> };
+  return w;
 }
 
 function duration(ms: number): string {

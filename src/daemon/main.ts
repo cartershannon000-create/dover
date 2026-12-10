@@ -47,7 +47,20 @@ async function main(): Promise<void> {
   const adapters = createAdapters((kind) => settings.agents[kind] ?? {});
   // Set once the MCP server is up; "ask" projects route permission prompts through it (§4.6).
   let mcpForApprovals: McpServer | undefined;
-  const sup = new Supervisor({ paths, registry, state, audit: new AuditLog(paths), adapters, settings: () => settings, log, approvalConfig: (runId) => mcpForApprovals?.writeRunConfig(runId) });
+  const bridgeFor = (configFile: string) => ({ command: process.execPath, args: [path.join(__dirname, 'mcp-bridge.js'), '--config', configFile], env: { ELECTRON_RUN_AS_NODE: '1' } });
+  const sup = new Supervisor({
+    paths,
+    registry,
+    state,
+    audit: new AuditLog(paths),
+    adapters,
+    settings: () => settings,
+    log,
+    runTools: (runId) => {
+      const c = mcpForApprovals?.writeRunConfig(runId);
+      return c && { ...c, bridge: bridgeFor(c.configFile) };
+    },
+  });
 
   // Session summaries (spec §4.11): one at a time, outside the agent cap.
   const SMALL_MODEL: Partial<Record<AgentKind, string>> = { claude: 'haiku' };
@@ -71,8 +84,7 @@ async function main(): Promise<void> {
     adapters,
     settings: () => ({ agent: settings.cos?.agent ?? 'claude', model: settings.cos?.model || undefined }),
     mcpConfigFile: () => mcpConfig,
-    mcpBridge: () =>
-      mcpConfig ? { command: process.execPath, args: [path.join(__dirname, 'mcp-bridge.js'), '--config', mcpConfig], env: { ELECTRON_RUN_AS_NODE: '1' } } : undefined,
+    mcpBridge: () => (mcpConfig ? bridgeFor(mcpConfig) : undefined),
     projectDirs: () => registry.list().map((p) => p.repoPath),
     log,
   });
@@ -115,7 +127,7 @@ async function main(): Promise<void> {
   sup.recoverOnActivation();
 
   // The Chief of Staff's tools (spec §4.7): local only, new token every start.
-  const mcp = new McpServer({ sup, registry, paths, log });
+  const mcp = new McpServer({ sup, registry, paths, todos, changed: (what) => (server.notifyChanged(what), what === 'todos' && server.onTick()), log });
   try {
     await mcp.listen();
     mcpConfig = mcp.writeConfig();

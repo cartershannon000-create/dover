@@ -17,7 +17,7 @@ export interface ScheduleView extends Schedule {
 }
 
 export interface RemindersSnapshot {
-  todos: (Todo & { runStatus?: RunStatus; packetId?: string })[];
+  todos: (Todo & { runStatus?: RunStatus; packetId?: string; /** The packet of the run whose agent added it (by: run:<id>). */ byPacket?: string })[];
   projects: { id: string; name: string; agent?: AgentKind }[];
   schedules: ScheduleView[];
   readOnly: boolean;

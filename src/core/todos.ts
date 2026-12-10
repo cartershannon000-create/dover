@@ -26,6 +26,8 @@ export interface Todo {
   kind?: 'focus';
   /** ISO end of a focus block. */
   end?: string;
+  /** Who added it, when not the user: 'cos' (the Chief of Staff) or 'run:<runId>' (a task's agent). */
+  by?: string;
 }
 
 interface TodosFile {
@@ -75,11 +77,12 @@ export class TodoStore extends EventEmitter {
     return this.todos.find((t) => t.id === id);
   }
 
-  add(input: { text: string; projectId?: string; due?: string; kind?: 'focus'; end?: string }): Todo {
+  add(input: { text: string; projectId?: string; due?: string; kind?: 'focus'; end?: string; by?: string }): Todo {
     const text = input.text.trim();
     if (!text) throw new Error(input.kind === 'focus' ? 'Say what the focus block is for.' : 'Write what the to-do is.');
     const todo: Todo = { id: randomUUID(), text, done: false, createdAt: nowIso() };
     if (input.projectId) todo.projectId = input.projectId;
+    if (input.by) todo.by = input.by;
     if (input.due) todo.due = validDue(input.due);
     if (input.kind === 'focus') {
       if (!todo.due || !input.end) throw new Error('A focus block needs a start and an end.');

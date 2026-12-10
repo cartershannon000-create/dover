@@ -10,6 +10,7 @@ import { HarnessPaths } from '../src/core/paths';
 import { ProjectRegistry } from '../src/core/registry';
 import { AuditLog, StateStore } from '../src/core/state';
 import { Supervisor } from '../src/core/supervisor';
+import { TodoStore } from '../src/core/todos';
 import type { HarnessEventBody } from '../src/core/types';
 import { makeRepo, tmpDir, waitFor } from './helpers';
 
@@ -93,7 +94,7 @@ describe('MCP server for the Chief of Staff (WP-07)', () => {
     expect(note.status).toBe(202);
 
     const tools = (await call('tools/list')).body!.result.tools.map((t: { name: string }) => t.name);
-    expect(tools).toEqual(['list_projects', 'get_project_status', 'create_packet', 'dispatch', 'cancel', 'read_result', 'list_runs']);
+    expect(tools).toEqual(['list_reminders', 'add_reminder', 'add_focus_block', 'update_reminder', 'complete_reminder', 'remove_reminder', 'add_project', 'remove_project', 'list_projects', 'get_project_status', 'create_packet', 'dispatch', 'cancel', 'read_result', 'list_runs']);
     expect((await call('nope')).body!.error.code).toBe(-32601);
   });
 
@@ -169,6 +170,73 @@ describe('MCP server for the Chief of Staff (WP-07)', () => {
     await new Promise((r) => child.on('exit', r));
     const lines = out.trim().split('\n');
     expect(lines.length).toBe(1);
-    expect(JSON.parse(lines[0]).result.tools.length).toBe(7);
+    expect(JSON.parse(lines[0]).result.tools.length).toBe(15);
+  });
+});
+
+describe('Reminders and workspace tools (WP-25)', () => {
+  let todos: TodoStore;
+  let changed: string[];
+
+  beforeEach(async () => {
+    mcp.close();
+    todos = new TodoStore(paths);
+    changed = [];
+    mcp = new McpServer({ sup, registry, paths, todos, changed: (w) => changed.push(w) });
+    await mcp.listen();
+  });
+
+  it('adds a reminder from words, lists it, and tells the windows', async () => {
+    const added = await tool('add_reminder', { text: 'Review the token refresh PR', due: 'tomorrow 3pm', project: 'api' });
+    expect(added.error).toBe(false);
+    expect(added.value).toMatchObject({ text: 'Review the token refresh PR', project: 'api', kind: 'reminder', added_by: 'chief_of_staff' });
+    const due = new Date(added.value.due);
+    expect(due.getHours()).toBe(15);
+    expect(todos.list()[0].by).toBe('cos');
+    expect(changed).toEqual(['todos']);
+
+    const listed = await tool('list_reminders');
+    expect(listed.value.reminders.map((r: { text: string }) => r.text)).toEqual(['Review the token refresh PR']);
+    expect(listed.value.now).toBeTruthy();
+
+    expect((await tool('add_reminder', { text: 'x', due: 'whenever' })).error).toBe(true);
+  });
+
+  it("blocks focus time, reschedules the user's own, but never removes them", async () => {
+    const block = await tool('add_focus_block', { title: 'Auth refactor', start: '2030-01-08T14:00:00Z', end: '2030-01-08T16:00:00Z' });
+    expect(block.value.kind).toBe('focus_block');
+
+    const mine = todos.add({ text: 'Call Dana' });
+    expect((await tool('update_reminder', { id: mine.id, due: '2030-01-09T09:00:00Z' })).value.due).toBe('2030-01-09T09:00:00.000Z');
+    expect((await tool('complete_reminder', { id: mine.id })).value.done).toBe(true);
+    expect((await tool('remove_reminder', { id: mine.id })).error).toBe(true);
+    expect((await tool('remove_reminder', { id: block.value.id })).value).toEqual({ removed: block.value.id });
+  });
+
+  it("a task's agent gets Reminders on its own endpoint, and may only change what it added", async () => {
+    const { configFile } = mcp.writeRunConfig('r1');
+    const url = JSON.parse(fs.readFileSync(configFile, 'utf8')).mcpServers.metaharness.url as string;
+    const runTool = async (name: string, args: Record<string, unknown>) => {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${mcp.token}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+      const body = (await res.json()) as { result?: { isError?: boolean; content: { text: string }[] }; error?: { message: string } };
+      return body.result ? { error: !!body.result.isError, text: body.result.content[0].text } : { error: true, text: body.error!.message };
+    };
+    const added = await runTool('add_reminder', { text: 'Decide on the retry limit', due: 'in 2 hours' });
+    expect(added.error).toBe(false);
+    expect(todos.list()[0].by).toBe('run:r1');
+    const mine = todos.add({ text: 'Lunch' });
+    expect((await runTool('complete_reminder', { id: mine.id })).error).toBe(true);
+    expect((await runTool('dispatch', { packet_id: 'api/0001' })).error).toBe(true);
+  });
+
+  it('adds and removes projects, and refuses to remove one with agents running', async () => {
+    const repo = makeRepo('web');
+    const added = await tool('add_project', { folder: repo, name: 'web', finish_mode: 'pr' });
+    expect(added.value).toMatchObject({ id: 'web', finish_mode: 'pr' });
+    expect(registry.get('web')).toBeTruthy();
+    expect(changed).toContain('projects');
+    expect((await tool('add_project', { folder: 'relative/path' })).error).toBe(true);
+    expect((await tool('remove_project', { project: 'web' })).value).toEqual({ removed: 'web' });
+    expect(registry.get('web')).toBeUndefined();
   });
 });

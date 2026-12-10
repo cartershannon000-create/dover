@@ -1,4 +1,4 @@
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { Todo } from '../src/core/todos';
 import type { RunStatus } from '../src/core/types';
 import { dayKey, focusMinutes, onDay, weekDays, type Day } from '../src/core/week';
@@ -6,12 +6,14 @@ import { describeCron, parseCron } from '../src/core/cron';
 import type { RemindersRequest, RemindersSnapshot, ScheduleView, ToReminders } from '../src/ui/remindersView';
 import { channel, requester, scope } from './bridge';
 import { STATUS_LOOK } from './glass';
+import { parseWhen } from '../src/core/when';
+import { Dropdown } from './menu';
 import { OpenRun } from './workspace';
 
 const ch = channel<ToReminders, unknown>('reminders');
 const req = requester<RemindersRequest>(ch);
 
-type Item = Todo & { runStatus?: RunStatus; packetId?: string };
+type Item = Todo & { runStatus?: RunStatus; packetId?: string; byPacket?: string };
 
 /** How long a to-do shows "With the Chief of Staff" before ▶ comes back, in case it went nowhere. */
 const SENT_MS = 15 * 60_000;
@@ -408,11 +410,11 @@ const hours = (min: number) => (min % 60 ? `${(min / 60).toFixed(1)} h` : `${min
 
 // ---------------------------------------------------------------- quick add
 
-type When = 'none' | 'hour' | 'evening' | 'tomorrow' | 'pick';
+type When = 'auto' | 'none' | 'hour' | 'evening' | 'tomorrow' | 'pick';
 
 function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']; onAdd: (r: RemindersRequest) => Promise<void> }) {
   const [text, setText] = useState('');
-  const [when, setWhen] = useState<When>('none');
+  const [when, setWhen] = useState<When>('auto');
   const [picked, setPicked] = useState('');
   const [projectId, setProjectId] = useState('');
   const [focused, setFocused] = useState(false);
@@ -420,6 +422,15 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
   const [block, setBlock] = useState(defaultBlock);
   const input = useRef<HTMLInputElement>(null);
   const expanded = focused || text.length > 0;
+
+  // Words in the box set the time ("Call Dana tomorrow 3pm", "deep work 2-4pm") and the project
+  // ("#api-core"), unless a chip below says otherwise.
+  const tag = /(?:^|\s)#([\w.-]+)/.exec(text);
+  const tagged = tag ? projects.find((p) => p.id.toLowerCase() === tag[1].toLowerCase() || p.name.toLowerCase() === tag[1].toLowerCase()) : undefined;
+  const plain = tagged && tag ? text.replace(tag[0], ' ').replace(/\s+/g, ' ').trim() : text;
+  const parsed = useMemo(() => (mode === 'todo' && when === 'auto' && plain.trim() ? parseWhen(plain) : undefined), [plain, mode, when]);
+  const auto = parsed?.due ? parsed : undefined;
+  const project = projectId || tagged?.id || '';
 
   const focusSpan = () => {
     const start = new Date(`${block.day}T${block.from}`);
@@ -431,16 +442,21 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
     if (mode === 'focus') {
       const span = focusSpan();
       if (!span) return;
-      await onAdd({ action: 'add', text, projectId: projectId || undefined, kind: 'focus', ...span });
+      await onAdd({ action: 'add', text: plain, projectId: project || undefined, kind: 'focus', ...span });
       setText('');
       input.current?.focus();
       return;
     }
-    const due = dueFor(when, picked);
-    if (when === 'pick' && !due) return;
-    await onAdd({ action: 'add', text, projectId: projectId || undefined, due });
+    if (auto?.end) await onAdd({ action: 'add', text: auto.text, projectId: project || undefined, kind: 'focus', due: auto.due, end: auto.end });
+    else if (auto) await onAdd({ action: 'add', text: auto.text, projectId: project || undefined, due: auto.due });
+    else {
+      const due = dueFor(when, picked);
+      if (when === 'pick' && !due) return;
+      await onAdd({ action: 'add', text: plain, projectId: project || undefined, due });
+    }
     setText('');
-    setWhen('none');
+    setWhen('auto');
+    setProjectId('');
     setPicked('');
     input.current?.focus();
   };
@@ -454,7 +470,7 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
       <input
         ref={input}
         value={text}
-        placeholder={mode === 'focus' ? 'What is this focus time for?' : 'Add a to-do or reminder…'}
+        placeholder={mode === 'focus' ? 'What is this focus time for?' : 'Add a to-do… “Call Dana fri 3pm”'}
         aria-label="New to-do"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === 'Enter' && void submit()}
@@ -479,6 +495,14 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
           ) : (
           <>
           <div className="chips" role="group" aria-label="Remind me">
+            {auto && (
+              <button className="chip on detected" aria-pressed="true" title={`Read from “${auto.phrase ?? ''}”. Click to keep the words as text`} onClick={() => setWhen('none')}>
+                <ClockIcon /> {auto.end ? formatSpan(auto.due!, auto.end) : formatDue(auto.due!, false)}
+                <span className="chip-x" aria-hidden="true">
+                  ×
+                </span>
+              </button>
+            )}
             {(
               [
                 ['none', 'No time'],
@@ -487,8 +511,10 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
                 ['tomorrow', 'Tomorrow 9 AM'],
                 ['pick', 'Pick…'],
               ] as [When, string][]
-            ).map(([w, label]) => (
-              <button key={w} className={`chip ${when === w ? 'on' : ''}`} aria-pressed={when === w} onClick={() => setWhen(w)}>
+            )
+              .filter(([w]) => !(auto && w === 'none'))
+              .map(([w, label]) => (
+              <button key={w} className={`chip ${when === w || (w === 'none' && when === 'auto' && !auto) ? 'on' : ''}`} aria-pressed={when === w} onClick={() => setWhen(when === w && w !== 'none' ? 'auto' : w)}>
                 {label}
               </button>
             ))}
@@ -497,16 +523,24 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
           </>
           )}
           <div className="quick-foot">
-            <select value={projectId} aria-label="Project" onChange={(e) => setProjectId(e.target.value)}>
-              <option value="">No project</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <button className="primary" disabled={!text.trim() || (mode === 'todo' ? when === 'pick' && !picked : !focusSpan())} onClick={() => void submit()}>
-              {mode === 'focus' ? 'Add block' : 'Add'}
+            <Dropdown
+              label="Project"
+              align="left"
+              className="project-dd"
+              value={projects.find((p) => p.id === project)?.name ?? 'No project'}
+              groups={[
+                {
+                  key: 'projects',
+                  items: [
+                    { key: '', label: 'No project', selected: !project, onSelect: () => setProjectId('') },
+                    ...projects.map((p) => ({ key: p.id, label: p.name, hint: `#${p.id}`, selected: project === p.id, onSelect: () => setProjectId(p.id) })),
+                  ],
+                },
+              ]}
+            />
+            <span className="quick-spacer" />
+            <button className="primary" disabled={!plain.trim() || (mode === 'todo' ? when === 'pick' && !picked : !focusSpan())} onClick={() => void submit()}>
+              {mode === 'focus' || auto?.end ? 'Add block' : 'Add'}
             </button>
           </div>
         </>
@@ -515,9 +549,19 @@ function QuickAdd({ projects, onAdd }: { projects: RemindersSnapshot['projects']
   );
 }
 
+function ClockIcon() {
+  return (
+    <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" aria-hidden="true" style={{ marginRight: 4, verticalAlign: '-1px' }}>
+      <circle cx="8" cy="8" r="6.5" />
+      <path d="M8 4.5V8l2.5 1.5" />
+    </svg>
+  );
+}
+
 function dueFor(when: When, picked: string): string | undefined {
   const d = new Date();
   switch (when) {
+    case 'auto':
     case 'none':
       return undefined;
     case 'hour':
@@ -573,6 +617,20 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
       <div className="todo-text">
         <span className="todo-title">{t.text}</span>
         <span className="todo-meta">
+          {t.by === 'cos' && (
+            <span className="by-badge" title="Added by the Chief of Staff">
+              <span className="by-mark" aria-hidden="true">
+                ✦
+              </span>{' '}
+              Chief of Staff
+            </span>
+          )}
+          {t.by?.startsWith('run:') && (
+            <button className="run-link by-badge" title="Added by a task's agent: open its conversation" onClick={() => openRun(t.by!.slice(4))}>
+              From {t.byPacket ? `#${t.byPacket}` : 'a task'}
+            </button>
+          )}
+          {t.by && (t.due || project) && ' · '}
           {t.due && <span className={overdue ? 'late' : ''}>{formatDue(t.due, t.done)}</span>}
           {t.due && project && ' · '}
           {project && <span>{project}</span>}
@@ -692,8 +750,13 @@ const CSS = `
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 2px 0; }
 .chip { padding: 3px 10px; font-size: 11.5px; border-radius: 999px; background: #fff; }
 .chip.on { background: var(--fern); border-color: var(--fern); color: #fff; }
-.quick-foot { display: flex; gap: 6px; margin-top: 8px; }
-.quick-foot select { flex: 1; min-width: 0; }
+.quick-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.quick-spacer { flex: 1; }
+.by-badge { display: inline-flex; align-items: center; gap: 3px; color: var(--moss); }
+.by-mark { display: inline-grid; place-items: center; width: 13px; height: 13px; border-radius: 4px; background: #1c1c1e; color: #fff; font-size: 7.5px; }
+.project-dd .dd-trigger { font-size: 12px; padding: 3px 10px 3px 10px; }
+.chip.detected { display: inline-flex; align-items: center; }
+.chip-x { margin-left: 6px; opacity: 0.7; }
 
 .empty { margin: 6px 4px; font-size: 12px; line-height: 1.5; }
 

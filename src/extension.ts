@@ -14,6 +14,8 @@ import { RemoteSupervisor } from './daemon/client';
 import { DaemonSettings, SharedFile, daemonSocketPath, fileHash } from './daemon/protocol';
 import { describeCron } from './core/cron';
 import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, HarnessEvent, Project, RunRecord } from './core/types';
+import { orderProjects } from './core/projectOrder';
+import { harnessToolProject, stepWords } from './core/stepWords';
 import { ChatPanels } from './ui/chatPanel';
 import { registerGitContent } from './ui/diffReview';
 import { finishCommands } from './ui/finishFlow';
@@ -222,11 +224,42 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
   // Workspace and Reminders state, shared by the side-bar sections and every Meta-Harness tab.
   let cosStatus: 'idle' | 'running' = 'idle';
+  // Live lines for the Workspace: each working run's latest step, and the project the Chief of Staff is on.
+  const activity = new Map<string, string>();
+  let cosFocus: { projectId: string; doing: string } | undefined;
+  const projectIdFor = (ref: string) => (registry.get(ref) ?? registry.list().find((p) => p.name === ref))?.id;
+  sup.on('event', (runId: string, ev: HarnessEvent) => {
+    const before = activity.get(runId);
+    if (ev.t === 'tool_call') activity.set(runId, stepWords(ev.name, ev.input).text);
+    else if (ev.t === 'thinking') activity.set(runId, 'Thinking');
+    else if (ev.t === 'text' && ev.role === 'assistant') activity.set(runId, 'Writing');
+    else if (ev.t === 'turn_end' || ev.t === 'approval_request') activity.delete(runId);
+    if (activity.get(runId) !== before) workspaceHub.refresh();
+  });
+  sup.on('cos-event', (ev: HarnessEvent) => {
+    if (ev.t !== 'tool_call') return;
+    const ref = harnessToolProject(ev.name, ev.input);
+    const projectId = ref ? projectIdFor(ref) : undefined;
+    if (projectId) cosFocus = { projectId, doing: stepWords(ev.name, ev.input).text };
+    workspaceHub.refresh();
+  });
   /** When the Add Project command last asked the panes to open their inline form. */
   let addProjectAsk: number | undefined;
   const workspaceHub = new StateHub<WorkspaceRequest>(
     () => ({
-      projects: registry.list().map((p) => ({ ...p, runs: sup.runs(p.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)) })),
+      projects: orderProjects(
+        registry.list().map((p) => {
+          const runs = sup.runs(p.id).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+          const live = runs.filter((r) => activity.has(r.runId) && ACTIVE_STATUSES.includes(r.status));
+          return {
+            ...p,
+            runs,
+            activity: live.length ? Object.fromEntries(live.map((r) => [r.runId, activity.get(r.runId)!])) : undefined,
+            cosDoing: cosStatus === 'running' && cosFocus?.projectId === p.id ? cosFocus.doing : undefined,
+          };
+        }),
+        cosStatus === 'running' ? cosFocus?.projectId : undefined,
+      ),
       agents:
         agentInfo?.map((a) => ({
           ...a,
@@ -244,7 +277,11 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     (r, from) => handleWorkspace(r, from),
   );
   const workspace = new WorkspaceView(ctx.extensionUri, workspaceHub);
-  sup.on('cos-state', (st: { status: 'idle' | 'running' }) => ((cosStatus = st.status), workspaceHub.refresh()));
+  sup.on('cos-state', (st: { status: 'idle' | 'running' }) => {
+    if (st.status !== 'running') cosFocus = undefined;
+    cosStatus = st.status;
+    workspaceHub.refresh();
+  });
   ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(WorkspaceView.id, workspace, { webviewOptions: { retainContextWhenHidden: true } }));
   registry.on('change', () => workspaceHub.refresh());
   ctx.subscriptions.push(vscode.window.registerWebviewViewProvider(ChatPanels.viewId, panels, { webviewOptions: { retainContextWhenHidden: true } }));
@@ -253,7 +290,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     () => ({
       todos: todos.list().map((t) => {
         const run = t.runId ? sup.get(t.runId) : undefined;
-        return { ...t, runStatus: run?.status, packetId: run?.packetId };
+        const from = t.by?.startsWith('run:') ? sup.get(t.by.slice(4)) : undefined;
+        return { ...t, runStatus: run?.status, packetId: run?.packetId, byPacket: from?.packetId };
       }),
       projects: registry.list().map((p) => ({ id: p.id, name: p.name, agent: p.defaultAgent })),
       schedules: schedules.list().map((s) => ({

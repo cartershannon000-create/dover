@@ -356,7 +356,7 @@ Tests: `test/markdown.test.tsx`. Previews: `sidebar-chat-markdown`, `panel-chat-
 
 Tests: launch-flag cases in `test/adapterContract.test.ts`, and `test/cos.test.ts`.
 
-## WP-25 The Chief of Staff creates reminders and action items · Ready
+## WP-25 The Chief of Staff creates reminders and action items · Done
 
 **Build:**
 - New MCP tools:
@@ -370,6 +370,13 @@ Tests: launch-flag cases in `test/adapterContract.test.ts`, and `test/cos.test.t
 - It never deletes your to-dos. Bulk changes (more than 5) ask first.
 
 **Done when:** `mcp.test.ts` covers each tool against a real `todos.json` in a temp folder, a real turn creates a timed reminder that fires, and a preview scenario shows the cards.
+
+**As built (D31):**
+- Tools on the CoS server: `list_reminders`, `add_reminder`, `add_focus_block`, `update_reminder`, `complete_reminder`, `remove_reminder`, plus `add_project` and `remove_project`; `cancel` is described as closing a task. `due` takes ISO or words (`src/core/when.ts`: "tomorrow 3pm", "in 2 hours", "friday", "eod").
+- Every task's agent gets the same Reminders tools on its own endpoint (`/mcp/run/<id>`, for Codex over the stdio bridge), plus the permission-prompt tool in "ask" projects, where calls to Meta-Harness's own tools are allowed without asking. Its handoff says when to use `add_reminder`.
+- Who added what: `Todo.by` is `cos` or `run:<id>`, shown as a "✦ Chief of Staff" or "From #0007" badge in Reminders. An agent can change or remove only what it added; the Chief of Staff can also reschedule and tick off yours, and nothing removes a to-do you wrote.
+- Changes reach every window at once (`notifyChanged('todos')`).
+- Not done: the in-chat "Add to Reminders" card and a test with a real CLI turn; the soft limit (ask before changing more than five) is in the Chief of Staff's instructions, not enforced.
 
 ## WP-26 Chief of Staff redesign and logo · Blocked (owner): reference image to come
 

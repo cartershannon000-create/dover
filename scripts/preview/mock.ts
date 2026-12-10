@@ -32,12 +32,23 @@ window.acquireVsCodeApi = () => ({
 
 // Interaction for states that need a click (an open menu, an open form): click each selector in
 // turn once the page has drawn.
-if (scenario.click?.length) {
-  const steps = [...scenario.click];
+// Then type into fields (React sees it as real input).
+if (scenario.click?.length || scenario.type?.length) {
+  const steps: (() => void)[] = [
+    ...(scenario.click ?? []).map((sel) => () => (document.querySelector(sel) as HTMLElement | null)?.click()),
+    ...(scenario.type ?? []).map(({ selector, text }) => () => {
+      const el = document.querySelector(selector) as HTMLInputElement | HTMLTextAreaElement | null;
+      if (!el) return;
+      el.focus();
+      const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
+      setter?.call(el, text);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    }),
+  ];
   const next = () => {
-    const sel = steps.shift();
-    if (!sel) return;
-    (document.querySelector(sel) as HTMLElement | null)?.click();
+    const step = steps.shift();
+    if (!step) return;
+    step();
     setTimeout(next, 150);
   };
   setTimeout(next, 300);

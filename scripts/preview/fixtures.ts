@@ -26,6 +26,8 @@ export interface Scenario {
   reminders?: ToReminders[];
   /** CSS selectors clicked in order after the page draws (to show a menu or form open). */
   click?: string[];
+  /** Text typed into fields after the clicks. */
+  type?: { selector: string; text: string }[];
 }
 
 const now = Date.now();
@@ -87,9 +89,17 @@ const WORKSPACE: WorkspaceSnapshot = {
   cos: { status: 'idle', dispatched: 2 },
   agents: AGENTS,
   projects: [
-    { id: 'p1', name: 'api-core', repoPath: '/Users/me/code/work/api-core', defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-30 * 24 * HOUR), runs: API_RUNS },
+    { id: 'p1', name: 'api-core', repoPath: '/Users/me/code/work/api-core', defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-30 * 24 * HOUR), runs: API_RUNS, activity: { a: 'Ran npm test -- auth' } },
     { id: 'p2', name: 'billing-web', repoPath: '/Users/me/code/work/billing-web', defaultAgent: 'codex', finishMode: 'pr', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-20 * 24 * HOUR), runs: BILLING_RUNS },
+    { id: 'p3', name: 'docs-site', repoPath: '/Users/me/code/docs-site', defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-40 * 24 * HOUR), runs: [] },
   ],
+};
+
+// The Chief of Staff is planning in billing-web: it rises to the top and says what is happening.
+const WORKSPACE_COS_LIVE: WorkspaceSnapshot = {
+  ...WORKSPACE,
+  cos: { status: 'running', dispatched: 2 },
+  projects: [{ ...WORKSPACE.projects[1], cosDoing: 'Wrote a brief: Dark mode tokens' }, WORKSPACE.projects[0], WORKSPACE.projects[2]],
 };
 
 const EMPTY_WORKSPACE: WorkspaceSnapshot = { ...WORKSPACE, projects: [] };
@@ -275,6 +285,8 @@ const REMINDERS: RemindersSnapshot = {
     { id: '7', text: 'Deep work: auth refactor plan', kind: 'focus', due: iso(-30 * MIN), end: iso(90 * MIN), done: false, createdAt: iso(-HOUR) },
     { id: '8', text: 'Review agent PRs', kind: 'focus', projectId: 'p2', due: iso(24 * HOUR), end: iso(26 * HOUR), done: false, createdAt: iso(-HOUR) },
     { id: '9', text: 'Release prep', kind: 'focus', due: iso(48 * HOUR), end: iso(52 * HOUR), done: false, createdAt: iso(-HOUR) },
+    { id: '10', text: 'Review and merge 0007 once tests pass', projectId: 'p1', due: iso(5 * HOUR), done: false, createdAt: iso(-10 * MIN), by: 'cos' },
+    { id: '11', text: 'Decide the webhook retry limit (3 or 5)', projectId: 'p1', done: false, createdAt: iso(-5 * MIN), by: 'run:a', byPacket: '0007' },
   ],
 };
 
@@ -301,6 +313,9 @@ export const SCENARIOS: Scenario[] = [
   { name: 'sidebar-cos', page: 'chat', surface: 'docked', width: 340, height: 900, chat: [choices, COS] },
   { ...tab('tab-project-tall', 1100, [choices, { type: 'project', info: OVERVIEW }]), height: 1500 },
   { name: 'sidebar-workspace', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE) },
+  { name: 'sidebar-workspace-cos-live', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE_COS_LIVE) },
+  { name: 'reminders-quick-add-words', page: 'reminders', surface: 'view', width: 340, height: 520, reminders: rem(REMINDERS), click: ['.quick > input'], type: [{ selector: '.quick > input', text: 'Call Dana tomorrow 3pm #api-core' }] },
+  { name: 'reminders-quick-add-span', page: 'reminders', surface: 'view', width: 340, height: 520, reminders: rem(REMINDERS), click: ['.quick > input'], type: [{ selector: '.quick > input', text: 'Auth refactor tomorrow 2-4pm' }] },
   { name: 'sidebar-chat', page: 'chat', surface: 'docked', width: 340, height: 900, chat: runChat },
   { name: 'sidebar-chat-markdown', page: 'chat', surface: 'docked', width: 340, height: 1500, chat: richChat },
   { name: 'panel-chat-markdown', page: 'chat', surface: 'panel', width: 900, height: 1300, chat: richChat },
