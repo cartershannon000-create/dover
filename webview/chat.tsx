@@ -326,8 +326,10 @@ function ApprovalDrawer({ request }: { request: Approval }) {
   return (
     <section className="approval glass" role="alertdialog" aria-label={`The agent wants to use ${request.tool}`}>
       <div className="ap-head">
-        <span className="ap-badge">Needs your OK</span>
-        <strong>{request.tool}</strong>
+        <span className="ap-badge">
+          <span className="dot waiting" aria-hidden="true" /> Needs your OK
+        </span>
+        <span className="ap-tool">{request.tool}</span>
         {target && <code className="ap-target">{String(target)}</code>}
       </div>
       <ApprovalPreview tool={request.tool} input={input} />

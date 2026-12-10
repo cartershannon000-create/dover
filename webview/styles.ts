@@ -92,13 +92,14 @@ footer button:not(.send) { padding: 7px 18px; }
 .md-table table { border-collapse: collapse; font-size: 12.5px; }
 .md-table th, .md-table td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
 .md-table th { font-weight: 500; color: var(--lichen); font-size: 11.5px; }
-.approval { flex: none; margin: 0 0 8px; padding: 10px 12px; border-radius: 14px; border: 1px solid rgba(181, 112, 42, 0.45); background: rgba(255, 251, 240, 0.92); display: flex; flex-direction: column; gap: 8px; max-height: 45%; overflow: auto; }
-.ap-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.ap-badge { font-size: 12px; font-weight: 500; color: var(--waiting); }
-.ap-target { font-size: 11.5px; overflow-wrap: anywhere; }
-.ap-code { margin: 0; font-size: 11.5px; max-height: 220px; overflow: auto; white-space: pre-wrap; }
+.approval { flex: none; margin: 0 0 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; max-height: 45%; overflow: auto; background: rgba(255, 255, 255, 0.9); box-shadow: inset 0 1px 0 var(--dew), 0 0 0 1px rgba(181, 112, 42, 0.28), 0 18px 40px -24px rgba(0, 0, 0, 0.35); }
+.ap-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ap-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--waiting); }
+.ap-tool { font-weight: 500; }
+.ap-target { font-size: 11.5px; overflow-wrap: anywhere; color: var(--lichen); }
+.ap-code { margin: 0; font-size: 11.5px; max-height: 220px; overflow: auto; white-space: pre-wrap; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.035); }
 .ap-diff .del { color: var(--fault); }
-.ap-diff .add { color: var(--fern); }
+.ap-diff .add { color: var(--live); }
 .ap-actions, .ap-deny { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .ap-deny input { flex: 1 1 180px; min-width: 0; }
 .danger-btn { background: var(--fault); border-color: var(--fault); color: #fff; }
@@ -107,10 +108,10 @@ footer button:not(.send) { padding: 7px 18px; }
 .cos-step { font-size: 12.5px; color: var(--lichen); margin: 2px 0; padding: 2px 4px; }
 .cos-step summary { cursor: pointer; list-style: none; }
 .cos-step summary::-webkit-details-marker { display: none; }
-.cos-step .icon { display: inline-block; width: 14px; color: var(--fern); }
+.cos-step .icon { display: inline-block; width: 14px; color: var(--live); }
 .cos-step pre { font-size: 11.5px; max-height: 220px; overflow: auto; }
 .cos-step.warn { color: var(--waiting); }
-.dispatch { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; margin: 6px 0; border-radius: 12px; font-weight: 400; border-left: 3px solid var(--fern); }
+.dispatch { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; margin: 6px 0; border-radius: 14px; font-weight: 400; background: #fff; border: none; box-shadow: var(--chip-shadow); }
 .dispatch:hover { background: var(--pane-strong); }
 .dispatch-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
 .dispatch-top strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

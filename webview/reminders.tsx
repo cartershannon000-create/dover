@@ -162,7 +162,7 @@ function CloseDay({ time, readOnly }: { time?: string; readOnly: boolean }) {
     <section className="group g-close" aria-label="End of day">
       <div className="day-head">
         <h3>End of day</h3>
-        <button className="quiet close-day" disabled={readOnly || state.busy} onClick={close} title="Summarise what finished today, per project and across projects">
+        <button className="close-day" disabled={readOnly || state.busy} onClick={close} title="Summarise what finished today, per project and across projects">
           {state.busy ? 'Writing…' : 'Close day'}
         </button>
       </div>
@@ -763,7 +763,7 @@ const CSS = `
 .todo:hover .todo-actions, .todo:focus-within .todo-actions, .todo.overdue .todo-actions { opacity: 1; }
 .todo-actions button { padding: 2px 7px; font-size: 12px; }
 .start { color: var(--fern); }
-.close-day { color: var(--fern); font-weight: 500; }
+.close-day { font-size: 12px; padding: 3px 12px; }
 .close-note { font-size: 11.5px; margin: 0 6px 6px; line-height: 1.45; }
 .todo-actions .more { position: relative; }
 .todo-actions .menu { position: absolute; right: 0; top: 24px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
