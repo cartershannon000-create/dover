@@ -1,6 +1,7 @@
 import { scope } from './bridge';
 import { MD_CSS } from './markdown';
 import { TURNS_CSS, TURNS_MOTION } from './turns';
+import { COMPOSER_CSS } from './composer';
 
 // Chat: one conversation with one agent, in the shared glass language (glass.ts). The pane
 // scrolls on its own (header and composer stay put), so it works as a whole page, a side-bar
@@ -8,7 +9,7 @@ import { TURNS_CSS, TURNS_MOTION } from './turns';
 const CSS = `
 .chat { height: 100%; display: flex; flex-direction: column; font-size: 13.5px; container-type: inline-size; position: relative; }
 header.bar { flex: none; padding: 8px 16px 8px; border-bottom: 1px solid var(--line); }
-header.bar > * { max-width: 780px; margin-left: auto; margin-right: auto; }
+header.bar > * { max-width: 720px; margin-left: auto; margin-right: auto; }
 .bar-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
 .bar-spacer { flex: 1; }
 button.small { padding: 3px 11px; font-size: 12px; }
@@ -22,13 +23,15 @@ button.small { padding: 3px 11px; font-size: 12px; }
 .sub code { font-family: var(--mono); font-size: 11.5px; background: rgba(var(--ink-rgb), 0.05); padding: 1px 6px; border-radius: 6px; }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 8px; }
 .actions button { padding: 3px 12px; font-size: 12px; }
-.status { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; font-size: 12px; margin-right: 6px; }
+.status { display: inline-flex; align-items: center; gap: 6px; font-weight: 400; font-size: 12px; color: var(--lichen); margin-right: 2px; white-space: nowrap; }
+.bar-row > button:not(.icon-btn) { padding: 3px 12px; font-size: 12px; flex: none; }
+.bar-row .icon-btn { flex: none; }
 .debug { margin-left: auto; color: var(--lichen); font-size: 11.5px; display: flex; gap: 5px; align-items: center; cursor: pointer; }
 .debug input { width: auto; }
 header .notice { margin-top: 8px; cursor: pointer; }
 
 main { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 24px 16px; }
-.thread { max-width: 780px; margin: 0 auto; }
+.thread { max-width: 720px; margin: 0 auto; }
 .msg { margin: 16px 0; line-height: 1.6; word-wrap: break-word; }
 .msg.user { white-space: pre-wrap; margin: 22px 0 6px auto; max-width: 78%; width: fit-content; padding: 10px 16px; border-radius: 18px; background: #fff; line-height: 1.55; }
 /* The answer, set the way Claude sets one: a size up, airy lines, room between blocks. */
@@ -47,15 +50,7 @@ code { font-family: var(--mono); font-size: 0.88em; background: rgba(var(--ink-r
 
 .debugline { color: var(--lichen); font-family: var(--mono); font-size: 11px; margin: 2px 0; white-space: pre-wrap; }
 
-footer.glass { flex: none; margin: 0 auto 12px; width: calc(100% - 24px); max-width: 860px; display: flex; flex-direction: column; gap: 4px; padding: 10px 10px 10px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.72)); border-radius: 20px; }
-.composer-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 2px 0 6px; }
-.composer-hint { font-size: 11.5px; color: var(--faint); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.send { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 17px; line-height: 1; display: grid; place-items: center; flex: none; }
-footer textarea { min-height: 56px; max-height: 220px; border: none; background: transparent; padding: 6px 8px; resize: none; }
-footer textarea:focus { background: transparent; }
-footer textarea:focus-visible { outline: none; }
-footer:focus-within { box-shadow: inset 0 1px 0 var(--dew), 0 0 0 1px rgba(0, 0, 0, 0.08), 0 20px 44px -26px rgba(0, 0, 0, 0.32); }
-footer button:not(.send) { padding: 7px 18px; }
+footer.glass { flex: none; margin: 0 auto 12px; width: calc(100% - 24px); max-width: 720px; display: flex; flex-direction: column; gap: 4px; padding: 10px 10px 10px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.72)); border-radius: 20px; }
 .empty { padding: 24px; color: var(--lichen); }
 
 
@@ -115,10 +110,9 @@ const NARROW = `
   .chat .md, .chat .msg.assistant .md { font-size: 13.5px; }
   .chat .msg.user { max-width: 90%; }
   .chat footer.glass { margin: 0 8px 8px; width: auto; padding: 8px; gap: 2px; border-radius: 16px; }
-  .chat footer textarea { min-height: 42px; padding: 4px 6px; }
-  .chat footer button:not(.send) { padding: 6px 12px; }
-  .chat .send { width: 30px; height: 30px; font-size: 15px; }
+  .chat footer.composer { margin: 0 8px 8px; width: auto; }
+  .chat .composer-box { padding: 6px 6px 4px; border-radius: 14px; }
 }
 `;
 
-export const CHAT_CSS = scope(CSS + MD_CSS + TURNS_CSS, '.chat') + TURNS_MOTION + NARROW;
+export const CHAT_CSS = scope(CSS + MD_CSS + TURNS_CSS + COMPOSER_CSS, '.chat') + TURNS_MOTION + NARROW;

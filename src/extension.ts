@@ -172,6 +172,13 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
   // ----- UI
   const panels = new ChatPanels(ctx.extensionUri, sup, registry, adapters);
+  panels.cosModel = {
+    get: () => cfg().get<string>('cos.model') ?? '',
+    set: async (model) => {
+      await cfg().update('cos.model', model, vscode.ConfigurationTarget.Global);
+      sup.pushSettings();
+    },
+  };
   registerGitContent(ctx);
   const flows = finishCommands({ sup, registry, openChat: (id) => panels.open(id) });
 

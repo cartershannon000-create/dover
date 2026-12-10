@@ -247,8 +247,8 @@ export class Supervisor extends EventEmitter {
     return run;
   }
 
-  /** Queue the next user message for an agent that is between turns. */
-  send(runId: string, text: string): void {
+  /** Queue the next user message for an agent that is between turns; `model` switches its model from this turn on ('' = the CLI's default). */
+  send(runId: string, text: string, model?: string): void {
     this.assertOwner();
     const run = this.mustGet(runId);
     if (!BETWEEN_TURNS.includes(run.status)) {
@@ -256,7 +256,7 @@ export class Supervisor extends EventEmitter {
     }
     if (run.worktreeRemoved) throw new Error('This run’s worktree has been removed, so the agent can’t continue it.');
     this.record(runId, { t: 'text', role: 'user', text });
-    this.deps.state.patch(runId, { status: 'queued', pendingPrompt: text, lastError: undefined });
+    this.deps.state.patch(runId, { status: 'queued', pendingPrompt: text, lastError: undefined, ...(model !== undefined ? { model: model || undefined } : {}) });
     this.pump();
   }
 

@@ -310,6 +310,8 @@ Tests: `test/markdown.test.tsx`. Previews: `sidebar-chat-markdown`, `panel-chat-
 
 **Done when:** core tests cover the file search (ranking, ignoring `.git`/`node_modules`, Windows paths), and a preview scenario shows the open `@` menu.
 
+**Started (D30):** the composer's **+** button opens a file picker in the task's folder; picked files show as `@name` chips and are sent as `@relative/path` at the end of the message. Still to build: the `@` type-ahead menu, drag-and-drop, and chips in the transcript.
+
 ## WP-22 Upload documents and images · Ready
 
 **Needs:** WP-21 (same chip UI).

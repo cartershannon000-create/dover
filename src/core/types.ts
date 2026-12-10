@@ -92,7 +92,7 @@ export interface RunRecord {
 }
 
 export type HarnessEventBody =
-  | { t: 'session'; sessionId: string; model?: string }
+  | { t: 'session'; sessionId: string; model?: string; /** Slash commands the CLI offers in this session (Claude's init). */ commands?: string[] }
   | { t: 'text'; role: 'user' | 'assistant' | 'system'; text: string }
   /** The model's visible reasoning (Claude thinking blocks, Codex reasoning items), shown folded. */
   | { t: 'thinking'; text: string }

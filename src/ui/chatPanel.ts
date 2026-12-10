@@ -11,7 +11,7 @@ import { historyRun, resultPacketOf } from '../core/history';
 import { repoPaths } from '../core/paths';
 import { projectOverview, type ProjectOverview } from '../core/projectInfo';
 import type { Port } from './hub';
-import { html } from './workspaceView';
+import { html, KNOWN_MODELS } from './workspaceView';
 
 /** Run commands the chat header can trigger; each is a `metaharness.<name>` command taking the run id. */
 export type RunCommand =
@@ -40,7 +40,12 @@ export type FromWebview =
   | { type: 'approve'; id: string; decision: 'once' | 'session' | 'deny'; message?: string }
   /** Open a run in its own editor tab (dispatch cards). */
   | { type: 'popOutRun'; runId: string }
-  | { type: 'send'; text: string }
+  /** `model` (runs) switches the agent's model from this message on; '' = its default. */
+  | { type: 'send'; text: string; model?: string }
+  /** The composer's + button: pick files to mention; answered with `picked`. */
+  | { type: 'pickFiles' }
+  /** The Chief of Staff's model ('' = its CLI's default). */
+  | { type: 'cosModel'; model: string }
   | { type: 'command'; command: RunCommand }
   /** Docked chat only: show another run, or pop the current one out into an editor tab. */
   | { type: 'select'; runId: string }
@@ -64,7 +69,9 @@ export interface RunChoice {
 
 /** Messages the extension sends to the webview. */
 export type ToWebview =
-  | { type: 'init'; run: RunRecord; events: HarnessEvent[]; projectName: string; agentLabel: string; readOnly: boolean; hasResult?: boolean; approvalsInCli?: boolean }
+  | { type: 'init'; run: RunRecord; events: HarnessEvent[]; projectName: string; agentLabel: string; readOnly: boolean; hasResult?: boolean; approvalsInCli?: boolean; models?: ModelChoice[] }
+  /** Files chosen with the composer's +, as paths to mention (relative to the task's folder when inside it). */
+  | { type: 'picked'; paths: string[] }
   | { type: 'empty' }
   | { type: 'project'; info: ProjectOverview }
   | { type: 'choices'; runs: RunChoice[]; projects: { id: string; name: string }[] }
@@ -72,10 +79,15 @@ export type ToWebview =
   | { type: 'run'; run: RunRecord }
   | { type: 'error'; message: string }
   /** The Chief of Staff: its whole conversation today, and the runs it has dispatched. */
-  | { type: 'cos'; state: CosState; agentLabel: string; runs: CosRun[]; readOnly: boolean }
+  | { type: 'cos'; state: CosState; agentLabel: string; runs: CosRun[]; readOnly: boolean; model?: string; models?: ModelChoice[] }
   | { type: 'cosEvent'; ev: HarnessEvent }
   | { type: 'cosState'; state: Omit<CosState, 'events'> }
   | { type: 'cosRuns'; runs: CosRun[] };
+
+export interface ModelChoice {
+  id: string;
+  label: string;
+}
 
 /** What a dispatch card shows for a run. */
 export interface CosRun {
@@ -114,6 +126,8 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   private lastActive?: Surface;
   /** Opens a new Meta-Harness tab showing a run, when there's nowhere docked to show it. */
   openTab?: (runId: string) => void;
+  /** The Chief of Staff's model setting ('' = the CLI's default). */
+  cosModel?: { get(): string; set(model: string): Promise<void> };
   /** Starts a task from a project overview (default agent and model); returns the run id. */
   startTask?: (projectId: string, text: string) => Promise<string>;
   private projectTimer?: NodeJS.Timeout;
@@ -255,7 +269,8 @@ export class ChatPanels implements vscode.WebviewViewProvider {
     try {
       const state = await this.sup.cos('state');
       const label = this.adapters[state.agent]?.label ?? state.agent;
-      if (surface.cos) surface.port.post({ type: 'cos', state, agentLabel: label, runs: this.cosRuns(), readOnly: !this.sup.connected } satisfies ToWebview);
+      if (surface.cos)
+        surface.port.post({ type: 'cos', state, agentLabel: label, runs: this.cosRuns(), readOnly: !this.sup.connected, model: this.cosModel?.get() ?? '', models: KNOWN_MODELS[state.agent] ?? [] } satisfies ToWebview);
       if (this.sidebar?.surface === surface) this.sidebar.view.description = 'Chief of Staff';
     } catch (err) {
       surface.port.post({ type: 'error', message: (err as Error).message } satisfies ToWebview);
@@ -349,6 +364,14 @@ export class ChatPanels implements vscode.WebviewViewProvider {
           return;
         case 'openLink':
           return this.openLink(msg.href, surface.runId ? this.findRun(surface.runId) : undefined, surface.projectId);
+        case 'pickFiles': {
+          const paths = await this.pickFiles(surface.runId ? this.findRun(surface.runId) : undefined, surface.projectId);
+          if (paths.length) surface.port.post({ type: 'picked', paths } satisfies ToWebview);
+          return;
+        }
+        case 'cosModel':
+          await this.cosModel?.set(msg.model);
+          return this.pushCos(surface);
         default:
           if (surface.cos && msg.type === 'send') {
             if (msg.text.trim()) await this.sup.cos('send', msg.text.trim());
@@ -366,6 +389,11 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   private async receiveEditor(runId: string, msg: FromWebview): Promise<void> {
     try {
       if (msg.type === 'ready') return this.postInit(runId, (m) => void this.panels.get(runId)?.webview.postMessage(m));
+      if (msg.type === 'pickFiles') {
+        const paths = await this.pickFiles(this.findRun(runId));
+        if (paths.length) void this.panels.get(runId)?.webview.postMessage({ type: 'picked', paths } satisfies ToWebview);
+        return;
+      }
       await this.handle(runId, msg);
     } catch (err) {
       const message = (err as Error).message;
@@ -377,7 +405,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   private async handle(runId: string, msg: FromWebview): Promise<void> {
     switch (msg.type) {
       case 'send':
-        if (msg.text.trim()) await this.sup.send(runId, msg.text.trim());
+        if (msg.text.trim()) await this.sup.send(runId, msg.text.trim(), msg.model);
         return;
       case 'command':
         // Same commands as the command palette, so dialogs and confirmations are shared.
@@ -446,6 +474,24 @@ export class ChatPanels implements vscode.WebviewViewProvider {
     if (hit) await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(hit));
   }
 
+  /**
+   * The composer's +: an open dialog starting in the task's folder (or the project's). A file in
+   * the task's worktree or its project's checkout comes back relative, since the agent works
+   * from that folder; anything else stays absolute.
+   */
+  private async pickFiles(run?: RunRecord, projectId?: string): Promise<string[]> {
+    const project = this.registry.get(run?.projectId ?? projectId ?? '');
+    const bases = [run && !run.worktreeRemoved ? run.worktree : undefined, project?.repoPath].filter((b): b is string => !!b);
+    const picked = await vscode.window.showOpenDialog({ canSelectMany: true, canSelectFolders: true, openLabel: 'Add to message', defaultUri: bases[0] ? vscode.Uri.file(bases[0]) : undefined });
+    return (picked ?? []).map((u) => {
+      for (const b of bases) {
+        const rel = path.relative(b, u.fsPath);
+        if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) return rel.split(path.sep).join('/');
+      }
+      return u.fsPath;
+    });
+  }
+
   /** A run the supervisor knows, or a finished one found only in a project's session folders (History). */
   private findRun(runId: string): RunRecord | undefined {
     const live = this.sup.get(runId);
@@ -479,6 +525,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
       projectName: project?.name ?? run.projectId,
       agentLabel: this.adapters[run.agent].label,
       readOnly: !this.sup.connected,
+      models: KNOWN_MODELS[run.agent] ?? [],
     });
   }
 

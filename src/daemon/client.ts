@@ -63,7 +63,7 @@ export class RemoteSupervisor extends EventEmitter {
   // ------------------------------------------------------------ actions
 
   createRun = (input: CreateRunInput) => this.call('createRun', input) as Promise<RunRecord>;
-  send = (runId: string, text: string) => this.call('send', runId, text);
+  send = (runId: string, text: string, model?: string) => this.call('send', runId, text, model);
   resume = (runId: string) => this.call('resume', runId);
   interrupt = (runId: string) => this.call('interrupt', runId);
   cancel = (runId: string) => this.call('cancel', runId);

@@ -98,7 +98,7 @@ let seq = 0;
 const ev = (body: HarnessEventBody): HarnessEvent => ({ ...body, ts: iso(-10 * MIN + seq * 20_000), seq: seq++ });
 
 const EVENTS: HarnessEvent[] = [
-  ev({ t: 'session', sessionId: 's-a', model: 'claude-opus-5-5' }),
+  ev({ t: 'session', sessionId: 's-a', model: 'claude-opus-5-5', commands: ['compact', 'context', 'review', 'security-review', 'init'] }),
   ev({ t: 'text', role: 'user', text: 'The refresh token is sometimes used twice when two requests expire at once. Make refresh single-flight and add a test.' }),
   ev({ t: 'thinking', text: 'Two requests expiring together both see a stale token and both call refresh. The fix is probably to share one in-flight promise. First find every caller of refreshToken() and see whether the client retries on 401 by itself.' }),
   ev({ t: 'text', role: 'assistant', text: "I'll look at how `refreshToken()` is called from the HTTP client first." }),
@@ -172,7 +172,12 @@ const PROJECT_CHOICES = [
 
 const choices: ToWebview = { type: 'choices', runs: CHOICES, projects: PROJECT_CHOICES };
 const runChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[0], events: EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false }];
-const richChat: ToWebview[] = [choices, { type: 'init', run: { ...API_RUNS[0], status: 'idle' }, events: RICH_EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false }];
+const MODELS = [
+  { id: 'opus', label: 'Opus' },
+  { id: 'sonnet', label: 'Sonnet' },
+  { id: 'haiku', label: 'Haiku' },
+];
+const richChat: ToWebview[] = [choices, { type: 'init', run: { ...API_RUNS[0], status: 'idle' }, events: RICH_EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false, models: MODELS }];
 const approvalChat: ToWebview[] = [
   choices,
   {
@@ -199,6 +204,11 @@ const COS: ToWebview = {
   type: 'cos',
   agentLabel: 'Claude Code',
   readOnly: false,
+  model: '',
+  models: [
+    { id: 'opus', label: 'Opus' },
+    { id: 'sonnet', label: 'Sonnet' },
+  ],
   state: {
     day: '2026-12-08',
     agent: 'claude',
@@ -294,6 +304,8 @@ export const SCENARIOS: Scenario[] = [
   { name: 'sidebar-chat', page: 'chat', surface: 'docked', width: 340, height: 900, chat: runChat },
   { name: 'sidebar-chat-markdown', page: 'chat', surface: 'docked', width: 340, height: 1500, chat: richChat },
   { name: 'panel-chat-markdown', page: 'chat', surface: 'panel', width: 900, height: 1300, chat: richChat },
+  { name: 'sidebar-chat-commands', page: 'chat', surface: 'docked', width: 340, height: 900, chat: richChat, click: ['.tool-btn[aria-label="Commands"]'] },
+  { name: 'sidebar-chat-model', page: 'chat', surface: 'docked', width: 340, height: 900, chat: richChat, click: ['.model-dd .dd-trigger'] },
   { name: 'panel-chat-work-open', page: 'chat', surface: 'panel', width: 900, height: 1000, chat: richChat, click: ['.work-head'] },
   { name: 'sidebar-cos-work-open', page: 'chat', surface: 'docked', width: 340, height: 900, chat: [choices, COS], click: ['.work-head'] },
   { name: 'sidebar-chat-approval', page: 'chat', surface: 'docked', width: 340, height: 900, chat: approvalChat },

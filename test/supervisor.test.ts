@@ -139,6 +139,22 @@ describe('Supervisor', () => {
     expect(types).toEqual(['text', 'session', 'text', 'turn_end', 'text']);
   });
 
+  it('a message can switch the model from that turn on', async () => {
+    const p = await addProject();
+    const sup = makeSupervisor();
+    const run = await sup.createRun({ projectId: p.id, title: 'A', prompt: 'a', model: 'opus' });
+    fake.runs[0].emit({ t: 'session', sessionId: 'S1' });
+    fake.runs[0].end('done');
+    await waitFor(() => sup.get(run.runId)?.status === 'idle');
+    sup.send(run.runId, 'quicker now', 'haiku');
+    expect(fake.runs[1].opts.model).toBe('haiku');
+    expect(fake.runs[1].resumedFrom).toBe('S1');
+    fake.runs[1].end('done');
+    await waitFor(() => sup.get(run.runId)?.status === 'idle');
+    sup.send(run.runId, 'back to default', '');
+    expect(fake.runs[2].opts.model).toBeUndefined();
+  });
+
   it('enforces the concurrency cap and starts queued runs when a slot frees (D6)', async () => {
     settings.maxRunning = 1;
     const p = await addProject();

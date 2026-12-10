@@ -25,7 +25,10 @@ export class ClaudeParser implements LineParser {
     const o = input as Record<string, any>;
     switch (o.type) {
       case 'system':
-        if (o.subtype === 'init') return [{ t: 'session', sessionId: o.session_id, model: o.model }];
+        if (o.subtype === 'init') {
+          const commands = Array.isArray(o.slash_commands) ? o.slash_commands.filter((c: unknown): c is string => typeof c === 'string') : [];
+          return [{ t: 'session', sessionId: o.session_id, model: o.model, ...(commands.length ? { commands } : {}) }];
+        }
         return [{ t: 'raw', line: JSON.stringify(o).slice(0, 2000) }];
       case 'assistant': {
         const out: HarnessEventBody[] = [];

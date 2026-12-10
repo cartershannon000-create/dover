@@ -140,3 +140,11 @@ describe('reasoning reaches the chat as thinking', () => {
     expect(p.parse({ type: 'item.started', item: { id: 'r2', type: 'reasoning', text: '' } })).toEqual([]);
   });
 });
+
+describe("the CLI's own slash commands reach the composer", () => {
+  it('Claude: listed on init', () => {
+    expect(new ClaudeParser().parse({ type: 'system', subtype: 'init', session_id: 'S', model: 'm', slash_commands: ['compact', 'review'] })).toEqual([
+      { t: 'session', sessionId: 'S', model: 'm', commands: ['compact', 'review'] },
+    ]);
+  });
+});

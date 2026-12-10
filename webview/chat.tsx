@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CosRun, FromWebview, RunChoice, RunCommand, ToWebview } from '../src/ui/chatPanel';
+import type { CosRun, FromWebview, ModelChoice, RunChoice, RunCommand, ToWebview } from '../src/ui/chatPanel';
 import type { CosState } from '../src/core/cos';
 import type { HistoryEntry } from '../src/core/history';
 import type { ProjectOverview } from '../src/core/projectInfo';
@@ -9,9 +9,21 @@ import { STATUS_LOOK, OUTCOME_WORD } from './glass';
 import { Markdown } from './markdown';
 import { Conversation, harnessTool, toBlocks, type ToolCall, type ToolResult } from './turns';
 import { Dropdown, type DropGroup } from './menu';
+import { Composer, type Command } from './composer';
 
 const ch = channel<ToWebview, FromWebview>('chat');
 const openLink = (href: string) => ch.post({ type: 'openLink', href });
+const addFiles = () => ch.post({ type: 'pickFiles' });
+const listenPicked = (fn: (paths: string[]) => void) => ch.listen((m) => m.type === 'picked' && fn(m.paths));
+
+/** The CLI's own slash commands, from its latest session start (Claude lists them; passed through, D28). */
+function agentCommands(events: HarnessEvent[], agentLabel: string): Command[] {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.t === 'session' && e.commands?.length) return e.commands.map((c) => ({ key: `agent:${c}`, label: `/${c}`, hint: `${agentLabel} command`, group: agentLabel, insert: `/${c}` }));
+  }
+  return [];
+}
 
 /** Show another task in this page's Chat (docked surfaces only). */
 export const selectRun = (runId: string) => ch.post({ type: 'select', runId });
@@ -34,7 +46,8 @@ const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
 export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; savedRunId?: string; onRunChange?: (runId?: string) => void }) {
   const [run, setRun] = useState<RunRecord>();
   const [events, setEvents] = useState<HarnessEvent[]>([]);
-  const [meta, setMeta] = useState({ projectName: '', agentLabel: '', readOnly: false, hasResult: false, approvalsInCli: false });
+  const [meta, setMeta] = useState({ projectName: '', agentLabel: '', readOnly: false, hasResult: false, approvalsInCli: false, models: [] as ModelChoice[] });
+  const [nextModel, setNextModel] = useState<string>();
   const [draft, setDraft] = useState('');
   const [showDebug, setShowDebug] = useState(false);
   const [banner, setBanner] = useState<string>();
@@ -49,7 +62,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
   useEffect(() => {
     const off = ch.listen((m) => {
       if (m.type === 'cos') {
-        setCos({ state: m.state, agentLabel: m.agentLabel, runs: m.runs, readOnly: m.readOnly });
+        setCos({ state: m.state, agentLabel: m.agentLabel, runs: m.runs, readOnly: m.readOnly, model: m.model ?? '', models: m.models ?? [] });
         setProject(undefined);
         setRun(undefined);
         setEmpty(false);
@@ -68,7 +81,8 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         stick.current = true;
         setRun(m.run);
         setEvents(m.events);
-        setMeta({ projectName: m.projectName, agentLabel: m.agentLabel, readOnly: m.readOnly, hasResult: !!m.hasResult, approvalsInCli: !!m.approvalsInCli });
+        setMeta({ projectName: m.projectName, agentLabel: m.agentLabel, readOnly: m.readOnly, hasResult: !!m.hasResult, approvalsInCli: !!m.approvalsInCli, models: m.models ?? [] });
+        setNextModel(undefined);
         onRunChange?.(m.run.runId);
       } else if (m.type === 'event') {
         setEvents((prev) => (prev.some((p) => p.seq === m.ev.seq) ? prev : [...prev, m.ev]));
@@ -145,13 +159,15 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
   const canSend = !meta.readOnly && CAN_SEND.includes(run.status) && !run.worktreeRemoved;
   const active = ACTIVE.includes(run.status);
   const finished = run.status === 'done' || run.status === 'cancelled';
-  const send = () => {
-    if (!draft.trim() || !canSend) return;
-    ch.post({ type: 'send', text: draft });
+  const send = (text: string) => {
+    if (!text.trim() || !canSend) return;
+    ch.post(nextModel !== undefined && nextModel !== (run.model ?? '') ? { type: 'send', text, model: nextModel } : { type: 'send', text });
     setDraft('');
+    setNextModel(undefined);
     setBanner(undefined);
     stick.current = true;
   };
+  const commands: Command[] = [...runCommands(run, { canSend, docked, showDebug, setShowDebug, hasResult: meta.hasResult }), ...(canSend ? agentCommands(events, meta.agentLabel) : [])];
 
   return (
     <div className="chat">
@@ -165,25 +181,19 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
             </div>
           )}
           <span className="bar-spacer" />
+          {!meta.readOnly && <MainAction run={run} />}
           {docked && (
-            <button className="quiet small" title="Open this chat in an editor tab" aria-label="Open in editor" onClick={() => ch.post({ type: 'popOut' })}>
+            <button className="quiet small icon-btn" title="Open this chat in an editor tab" aria-label="Open in editor" onClick={() => ch.post({ type: 'popOut' })}>
               ↗
             </button>
           )}
         </div>
         <div className="sub">
-          {meta.projectName} · {meta.agentLabel}
-          {run.model ? ` · ${run.model}` : ''} · <code>{run.branch}</code>
-        </div>
-        <div className="actions">
           <span className="status">
             <span className={`dot ${STATUS_LOOK[run.status]?.[0] ?? ''}`} aria-hidden="true" />
             {(run.outcome && OUTCOME_WORD[run.outcome]) || STATUS_LOOK[run.status]?.[1] || run.status}
-          </span>
-          {!meta.readOnly && <Actions run={run} canSend={canSend} active={active} />}
-          <label className="debug">
-            <input type="checkbox" checked={showDebug} onChange={(e) => setShowDebug(e.target.checked)} /> debug output
-          </label>
+          </span>{' '}
+          · {meta.projectName} · {meta.agentLabel} · <code>{run.branch}</code>
         </div>
         {meta.readOnly && <div className="notice info">Connecting to the Meta-Harness background process…</div>}
         {meta.approvalsInCli && !finished && <div className="notice info">This project asks before tools run, but {meta.agentLabel} can't send its questions here. Answer them in its Terminal.</div>}
@@ -216,26 +226,21 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
           </span>
         </footer>
       ) : (
-      <footer className="glass">
-        <textarea
-          value={draft}
-          disabled={!canSend}
-          placeholder={canSend ? 'Message the agent…' : statusHint(run.status, meta.readOnly)}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <div className="composer-bar">
-          <span className="composer-hint">{canSend ? 'Ctrl/Cmd + Enter to send' : ''}</span>
-          <button className="primary send" aria-label="Send" title="Send (Ctrl/Cmd+Enter)" disabled={!canSend || !draft.trim()} onClick={send}>
-            ↑
-          </button>
-        </div>
-      </footer>
+      <Composer
+        value={draft}
+        onChange={setDraft}
+        onSend={send}
+        canSend={canSend}
+        busy={active}
+        onStop={meta.readOnly ? undefined : () => cmd('interruptRun')}
+        disabled={meta.readOnly || run.worktreeRemoved}
+        placeholder={canSend ? `Message ${meta.agentLabel}…` : statusHint(run.status, meta.readOnly)}
+        commands={meta.readOnly ? [] : commands}
+        onAddFiles={canSend ? addFiles : undefined}
+        listenPicked={listenPicked}
+        model={{ value: nextModel ?? run.model ?? '', models: meta.models, onChange: setNextModel }}
+        notice={nextModel !== undefined && nextModel !== (run.model ?? '') ? 'Model changes with your next message' : undefined}
+      />
       )}
     </div>
   );
@@ -361,6 +366,8 @@ interface CosModel {
   state: CosState;
   agentLabel: string;
   runs: CosRun[];
+  model: string;
+  models: ModelChoice[];
   readOnly: boolean;
 }
 
@@ -378,6 +385,7 @@ function parseJson(text?: string): Record<string, any> | undefined {
 /** The Chief of Staff's conversation: what you asked, what it planned and started (as live cards), what it said. */
 function CosView({ model, docked, choices, projects }: { model: CosModel; docked: boolean; choices: RunChoice[]; projects: Projects }) {
   const { state, agentLabel, runs, readOnly } = model;
+  const cosAction = (action: 'interrupt' | 'newSession') => ch.post({ type: 'cosAction', action });
   const [draft, setDraft] = useState('');
   const scroller = useRef<HTMLElement>(null);
   const stick = useRef(true);
@@ -387,9 +395,14 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [state.events.length, running]);
-  const send = () => {
-    if (!draft.trim() || running || readOnly) return;
-    ch.post({ type: 'send', text: draft });
+  const commands: Command[] = [
+    ...(running ? [{ key: 'stop', label: '/stop', hint: 'Stop answering', group: 'Chief of Staff', run: () => cosAction('interrupt') }] : []),
+    ...(!running && state.events.length ? [{ key: 'new', label: '/new', hint: "Start a fresh conversation; today's stays in the history", group: 'Chief of Staff', run: () => cosAction('newSession') }] : []),
+    ...(running ? [] : agentCommands(state.events, agentLabel)),
+  ];
+  const send = (text: string) => {
+    if (!text.trim() || running || readOnly) return;
+    ch.post({ type: 'send', text });
     setDraft('');
     stick.current = true;
   };
@@ -423,11 +436,6 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
             {running ? 'Working' : 'Ready'}
           </span>
           <span className="bar-spacer" />
-          {running && (
-            <button className="primary small" onClick={() => ch.post({ type: 'cosAction', action: 'interrupt' })}>
-              Stop
-            </button>
-          )}
           {!running && state.events.length > 0 && (
             <button className="quiet small" title="Start a fresh conversation; today's stays in the history" onClick={() => ch.post({ type: 'cosAction', action: 'newSession' })}>
               New
@@ -460,26 +468,20 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
         </div>
       </main>
 
-      <footer className="glass">
-        <textarea
-          value={draft}
-          disabled={readOnly}
-          placeholder={running ? 'The Chief of Staff is answering…' : 'Give me a task to work on…'}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              send();
-            }
-          }}
-        />
-        <div className="composer-bar">
-          <span className="composer-hint">Ctrl/Cmd + Enter to send</span>
-          <button className="primary send" aria-label="Send" title="Send (Ctrl/Cmd+Enter)" disabled={running || readOnly || !draft.trim()} onClick={send}>
-            ↑
-          </button>
-        </div>
-      </footer>
+      <Composer
+        value={draft}
+        onChange={setDraft}
+        onSend={send}
+        canSend={!running && !readOnly}
+        busy={running}
+        onStop={() => cosAction('interrupt')}
+        disabled={readOnly}
+        placeholder={running ? 'The Chief of Staff is answering…' : 'Give me a task to work on…'}
+        commands={readOnly ? [] : commands}
+        onAddFiles={addFiles}
+        listenPicked={listenPicked}
+        model={{ value: model.model, models: model.models, onChange: (m) => ch.post({ type: 'cosModel', model: m }) }}
+      />
     </div>
   );
 }
@@ -504,9 +506,9 @@ const AGENT_LABEL: Record<string, string> = { claude: 'Claude Code', codex: 'Cod
 
 /** A project's overview in the Chat area: where it stands, its notes, its tasks, and a box to start one. */
 function ProjectView({ info, choices, projects, draft, setDraft }: { info: ProjectOverview; choices: RunChoice[]; projects: Projects; draft: string; setDraft: (s: string) => void }) {
-  const start = () => {
-    if (!draft.trim()) return;
-    ch.post({ type: 'newTask', text: draft });
+  const start = (text: string) => {
+    if (!text.trim()) return;
+    ch.post({ type: 'newTask', text });
     setDraft('');
   };
   const g = info.git;
@@ -606,25 +608,15 @@ function ProjectView({ info, choices, projects, draft, setDraft }: { info: Proje
         </div>
       </main>
 
-      <footer className="glass">
-        <textarea
-          value={draft}
-          placeholder={`Start a task in ${info.name}…`}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-              e.preventDefault();
-              start();
-            }
-          }}
-        />
-        <div className="composer-bar">
-          <span className="composer-hint">First line becomes the title</span>
-          <button className="primary" disabled={!draft.trim()} onClick={start}>
-            Start task
-          </button>
-        </div>
-      </footer>
+      <Composer
+        value={draft}
+        onChange={setDraft}
+        onSend={start}
+        canSend
+        placeholder={`Start a task in ${info.name}… (the first line becomes its title)`}
+        onAddFiles={addFiles}
+        listenPicked={listenPicked}
+      />
     </div>
   );
 }
@@ -639,34 +631,38 @@ function Btn({ c, label, primary, title }: { c: RunCommand; label: string; prima
   );
 }
 
-/** Header buttons for the run's current state; each maps to a `metaharness.*` command (§4.9 finish flow). */
-function Actions({ run, canSend, active }: { run: RunRecord; canSend: boolean; active: boolean }) {
+/** The one action that moves this task on, beside its status; everything else is in the composer's / menu. */
+function MainAction({ run }: { run: RunRecord }) {
+  const s = run.status;
+  if (['interrupted', 'stalled', 'failed'].includes(s)) return <Btn c="resumeRun" label="Resume" primary />;
+  if (s === 'review') return <Btn c="mergeRun" label="Merge…" primary />;
+  if (s === 'pr_open' || ((s === 'done' || s === 'cancelled') && run.prUrl)) return <Btn c="openPr" label="Open PR" primary={s === 'pr_open'} />;
+  if (s === 'idle') return <Btn c="finishRun" label="Finish…" title="Review and merge, or hand off to the pull request" />;
+  if ((s === 'done' || s === 'cancelled') && !run.worktreeRemoved) return <Btn c="cleanupRun" label="Remove worktree" />;
+  return null;
+}
+
+/** The composer's / menu for a task: what used to be header buttons (§4.9 finish flow), plus view toggles. */
+function runCommands(
+  run: RunRecord,
+  o: { canSend: boolean; docked: boolean; showDebug: boolean; setShowDebug: (v: boolean) => void; hasResult: boolean },
+): Command[] {
   const s = run.status;
   const finished = s === 'done' || s === 'cancelled';
-  return (
-    <>
-      {active && <Btn c="interruptRun" label="Stop" primary />}
-      {['interrupted', 'stalled', 'failed'].includes(s) && <Btn c="resumeRun" label="Resume" primary />}
-      {s === 'review' && (
-        <>
-          <Btn c="reviewDiff" label="Review diff" />
-          <Btn c="mergeRun" label="Merge…" primary />
-          <Btn c="discardRun" label="Discard…" />
-        </>
-      )}
-      {s === 'pr_open' && (
-        <>
-          <Btn c="openPr" label="Open PR" primary />
-          <Btn c="checkPr" label="Check PR" />
-        </>
-      )}
-      {['idle', 'interrupted', 'stalled', 'failed'].includes(s) && <Btn c="finishRun" label="Finish…" title="Review and merge, or hand off to the pull request" />}
-      {canSend && run.sessionId && <Btn c="openTerminal" label="Terminal" title="Open the CLI's own terminal UI on this session" />}
-      {!finished && !['review', 'pr_open'].includes(s) && <Btn c="cancelRun" label="Cancel" />}
-      {finished && run.prUrl && <Btn c="openPr" label="Open PR" />}
-      {finished && !run.worktreeRemoved && <Btn c="cleanupRun" label="Remove worktree" />}
-    </>
-  );
+  const c = (key: string, hint: string, command: RunCommand): Command => ({ key, label: `/${key}`, hint, group: 'Task', run: () => cmd(command) });
+  const out: Command[] = [];
+  if (ACTIVE.includes(s)) out.push(c('stop', 'Stop the agent; it keeps its work so far', 'interruptRun'));
+  if (['interrupted', 'stalled', 'failed'].includes(s)) out.push(c('resume', 'Pick up where it stopped', 'resumeRun'));
+  if (['idle', 'interrupted', 'stalled', 'failed'].includes(s)) out.push(c('finish', 'Review and merge, or open a pull request', 'finishRun'));
+  if (s === 'review') out.push(c('diff', 'Review the changes', 'reviewDiff'), c('merge', 'Merge into your checkout', 'mergeRun'), c('discard', 'Throw the work away', 'discardRun'));
+  if (s === 'pr_open') out.push(c('pr', 'Open the pull request', 'openPr'), c('check-pr', 'Check its state now', 'checkPr'));
+  if (o.canSend && run.sessionId) out.push(c('terminal', "Open the CLI's own terminal on this session", 'openTerminal'));
+  if (!finished && !['review', 'pr_open'].includes(s)) out.push(c('cancel', 'Cancel this task', 'cancelRun'));
+  if (o.docked) out.push({ key: 'pop-out', label: '/pop-out', hint: 'Open this chat in an editor tab', group: 'View', run: () => ch.post({ type: 'popOut' }) });
+  out.push({ key: 'transcript', label: '/transcript', hint: 'Open the raw transcript', group: 'View', run: () => ch.post({ type: 'openFile', which: 'transcript' }) });
+  if (o.hasResult) out.push({ key: 'result', label: '/result', hint: 'Open the result packet', group: 'View', run: () => ch.post({ type: 'openFile', which: 'result' }) });
+  out.push({ key: 'debug', label: '/debug', hint: o.showDebug ? 'Hide raw CLI output' : 'Show raw CLI output', group: 'View', run: () => o.setShowDebug(!o.showDebug) });
+  return out;
 }
 
 function historyWord(h: HistoryEntry): string {
