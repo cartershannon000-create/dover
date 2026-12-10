@@ -76,6 +76,8 @@ export interface WorkspaceSnapshot {
   /** Set (to Date.now()) when the Add Project command asks the panes to open their inline form. */
   addProjectAsk?: number;
   settings?: SettingsView;
+  /** <home>/Projects, which links every project for the Explorer (D33); open = this window shows it. */
+  projectsFolder?: { path: string; open: boolean };
   /** Set (to Date.now()) when the Settings command asks the Workspace to show Settings. */
   settingsAsk?: number;
 }
@@ -100,6 +102,8 @@ export type WorkspaceRequest =
   | { action: 'setDefaultAgent'; agent: AgentKind; model?: string }
   | { action: 'takeOver' }
   | { action: 'setSetting'; key: SettingKey; value: string | boolean }
+  | { action: 'openProjectsFolder' }
+  | { action: 'revealProject'; projectId: string }
   | { action: 'openSettings' };
 
 export type ToWorkspace = { type: 'state'; state: WorkspaceSnapshot } | { type: 'res'; id: number; ok: boolean; value?: unknown; error?: string };

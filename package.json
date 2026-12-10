@@ -75,6 +75,12 @@
         "category": "Meta-Harness"
       },
       {
+        "command": "metaharness.openProjectsFolder",
+        "title": "Open Projects Folder",
+        "category": "Meta-Harness",
+        "icon": "$(folder-library)"
+      },
+      {
         "command": "metaharness.openSettings",
         "title": "Settings",
         "category": "Meta-Harness",

@@ -86,6 +86,16 @@ export function WorkspaceApp() {
             )}
             </>
           )}
+          {s.projectsFolder && (
+            <button
+              className="quiet icon-btn"
+              title={s.projectsFolder.open ? 'Show the Explorer: every project is a folder there' : `See every project's files in the Explorer: opens ${s.projectsFolder.path}`}
+              aria-label="Projects folder"
+              onClick={() => req({ action: 'openProjectsFolder' })}
+            >
+              <FolderIcon />
+            </button>
+          )}
           {s.settings && (
             <button className="quiet icon-btn" title="Settings: theme, size, Chief of Staff, voice" aria-label="Settings" onClick={() => setSettings(true)}>
               <GearIcon />
@@ -199,6 +209,9 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
               <div className="menu glass" role="menu" onMouseLeave={() => setMenu(false)}>
                 <button role="menuitem" className="quiet" onClick={() => (setMenu(false), openProject(p.id))}>
                   Overview and history
+                </button>
+                <button role="menuitem" className="quiet" onClick={() => (setMenu(false), act({ action: 'revealProject', projectId: p.id }))}>
+                  Show in Explorer
                 </button>
                 <button role="menuitem" className="quiet" onClick={() => (setMenu(false), act({ action: 'openContext', projectId: p.id }))}>
                   Edit project notes (CONTEXT.md)
@@ -630,8 +643,8 @@ const CSS = `
 .project-meta { color: var(--lichen); font-size: 11px; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-actions { position: relative; display: flex; gap: 0; align-items: center; flex: none; }
 
-.menu { position: absolute; right: 0; top: 30px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
-.menu button { text-align: left; border-radius: 10px; background: transparent; box-shadow: none; font-weight: 450; }
+.menu { position: absolute; right: 0; top: 28px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: rgba(var(--menu-rgb), 0.98); border-radius: 10px; box-shadow: 0 0 0 1px rgba(var(--ink-rgb), 0.06), 0 8px 24px -6px rgba(0, 0, 0, 0.22); }
+.menu button { text-align: left; border-radius: 7px; font-size: 12.5px; padding: 5px 9px; background: transparent; box-shadow: none; font-weight: 450; }
 .menu button:hover { background: rgba(var(--ink-rgb), 0.045); box-shadow: none; }
 
 .runs { list-style: none; margin: 4px -2px 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
@@ -707,6 +720,15 @@ const MOTION = `
 @keyframes mh-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .ws .connecting .dot, .ws .shimmer { animation: none; } .ws .shimmer { color: var(--lichen); background: none; } }
 `;
+
+function FolderIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true">
+      <path d="M1.75 4.25c0-.83.67-1.5 1.5-1.5h3l1.5 1.75h5c.83 0 1.5.67 1.5 1.5v5.75c0 .83-.67 1.5-1.5 1.5h-9.5c-.83 0-1.5-.67-1.5-1.5z" />
+      <path d="M1.75 7h12.5" />
+    </svg>
+  );
+}
 
 function PlusIcon() {
   return (
