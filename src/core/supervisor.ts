@@ -720,7 +720,6 @@ export class Supervisor extends EventEmitter {
       model: run.model,
       permissionProfile: project.permissionProfile,
       writableDirs: [run.gitDir],
-      network: project.finishMode === 'pr',
       tmpDir: this.deps.paths.tmpDir,
       systemAppend: run.firstTurn ? this.buildHandoff(project, run) : undefined,
     };

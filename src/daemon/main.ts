@@ -64,7 +64,7 @@ async function main(): Promise<void> {
     if (settings.summarizer?.enabled !== false) summarizer.enqueue(run);
   });
 
-  // The Chief of Staff (spec §4.7): its own CLI session, tools only through the MCP server below.
+  // The Chief of Staff (spec §4.7): its own CLI session with the CLI's full tool set (D28), plus the MCP server below.
   let mcpConfig: string | undefined;
   const cos = new ChiefOfStaff({
     paths,
@@ -73,6 +73,7 @@ async function main(): Promise<void> {
     mcpConfigFile: () => mcpConfig,
     mcpBridge: () =>
       mcpConfig ? { command: process.execPath, args: [path.join(__dirname, 'mcp-bridge.js'), '--config', mcpConfig], env: { ELECTRON_RUN_AS_NODE: '1' } } : undefined,
+    projectDirs: () => registry.list().map((p) => p.repoPath),
     log,
   });
 

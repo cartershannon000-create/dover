@@ -416,7 +416,7 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
           {docked ? (
             <Picker choices={choices} projects={projects} currentCos />
           ) : (
-            <div className="title" title={`${agentLabel} · today's conversation · sees your projects only through Meta-Harness`}>
+            <div className="title" title={`${agentLabel} · today's conversation · everything ${agentLabel} can do, plus your projects and Meta-Harness`}>
               <CosMark /> Chief of Staff
             </div>
           )}

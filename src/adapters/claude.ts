@@ -103,8 +103,9 @@ export class ClaudeAdapter implements AgentAdapter {
   private args(opts: StartOpts): string[] {
     const a = ['-p', '--output-format', 'stream-json', '--verbose'];
     if (opts.model) a.push('--model', opts.model);
+    // Pass-through (D28): every agent gets Claude Code's full tool set, plus the user's own settings,
+    // MCP servers, skills and plugins. Only the summarizer's one-shot calls run without tools.
     if (opts.toolless) a.push('--tools', '', '--permission-mode', 'default');
-    else if (opts.mcpOnly) a.push('--tools', '', '--strict-mcp-config', '--allowedTools', 'mcp__metaharness', '--permission-mode', 'default');
     else if (opts.approvals) a.push('--permission-mode', 'default', '--mcp-config', opts.approvals.configFile, '--permission-prompt-tool', opts.approvals.tool);
     else a.push('--permission-mode', opts.permissionProfile === 'auto' ? 'bypassPermissions' : 'default');
     for (const d of opts.writableDirs ?? []) a.push('--add-dir', d);

@@ -58,19 +58,22 @@ function setup(mcp: string | null = '/tmp/mcp.json') {
     adapters: { claude: adapter, codex: adapter } as unknown as Record<AgentKind, AgentAdapter>,
     settings: () => ({ agent: 'claude', model: 'sonnet' }),
     mcpConfigFile: () => mcp ?? undefined,
+    projectDirs: () => ['/work/api', '/work/web'],
     today: () => day,
   });
   return { paths, adapter, cos, setDay: (d: string) => (day = d) };
 }
 
 describe('Chief of Staff (WP-08)', () => {
-  it('runs in cos/ with only the MCP tools, keeps one session per day, and records the conversation', async () => {
+  it('runs in cos/ with the full tool set and every project open, keeps one session per day, and records the conversation', async () => {
     const { paths, adapter, cos, setDay } = setup();
     cos.send('Fix X in api and Y in web');
     await waitFor(() => cos.state().status === 'idle' && adapter.calls.length === 1);
     const first = adapter.calls[0].opts;
     expect(first.cwd).toBe(paths.cosDir);
-    expect(first.mcpOnly).toBe(true);
+    expect(first.toolless).toBeUndefined(); // pass-through (D28): nothing switched off
+    expect(first.permissionProfile).toBe('auto');
+    expect(first.writableDirs).toEqual(['/work/api', '/work/web']);
     expect(first.mcpConfigFile).toBe('/tmp/mcp.json');
     expect(first.model).toBe('sonnet');
     expect(first.prompt).toContain('Today is 2026-12-07.');

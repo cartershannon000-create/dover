@@ -325,31 +325,34 @@ Tests: `test/markdown.test.tsx`. Previews: `sidebar-chat-markdown`, `panel-chat-
 
 **Done when:** a real Claude run describes an attached screenshot and quotes from an attached PDF (note the result), there are tests for storage and limits, and preview scenarios cover chips in the composer and in a sent message.
 
-## WP-23 Manage files and folders from chat · Blocked (owner): decide Q14
+## WP-23 Manage files and folders from chat · Ready
+
+**Settled by D28 (Q14):** chat passes the agent through whole. The Chief of Staff can already read, move, rename, create and edit files in any registered project with its own tools ("move the specs into docs/specs and fix the links"), so no extra MCP file tools are needed.
 
 **Build:**
 - A **Files** section in the project overview (the Chat area when you click a project's name). It shows a collapsible tree of the project, where you can open a file, rename it, move it (drag, or **Move to…**), make a new folder or delete. Deletes go to the OS trash.
-- The Chief of Staff can do the same on request ("move the specs into docs/specs and fix the links"). It uses new MCP tools: `list_files`, `read_file`, `move_path`, `rename_path`, `make_folder`, `delete_path` and `write_file`.
-- Every change the Chief of Staff makes waits in the Approval Drawer (WP-12) and is written to `audit/dispatch.jsonl`.
+- After the Chief of Staff (or you) changes files in a checkout, the tree and the project's "uncommitted" count refresh on their own.
+- Write each change made from the tree to `audit/dispatch.jsonl`.
 
-**Q14 for the owner:** D6 says nothing writes to a project's main checkout except Merge. Which do you want?
-- **(a)** File changes from chat run as a short task in a worktree and come back for review and merge. This keeps D6; the recommended default.
-- **(b)** Direct edits in the main checkout, with approval. This is faster, and it changes D6.
-- **(c)** Direct edits only outside git (notes, documents folders), and (a) for everything else.
+**Done when:** core tests cover the tree operations (including refusing paths outside the project and `.git/`), and a preview scenario shows the Files tree.
 
-**Done when:** core tests cover each tool (including refusing paths outside the project and `.git/`), and a preview scenario shows the Files tree.
+## WP-24 Full tool set for the Chief of Staff · Done
 
-## WP-24 Full tool set for the Chief of Staff · Ready
+**Owner's rule (D28):** nothing is switched off. If the CLI can do something, it can do it inside Meta-Harness, passed through.
 
-**Why:** the Chief of Staff runs with `--tools ''` and only the `mcp__metaharness` tools (`src/core/cos.ts`, `mcpOnly`). It can plan and dispatch, but it can't read a file, search or look something up. Task agents already have their CLI's full tool set.
+**As built:**
+- **Chief of Staff:** runs with its CLI's full tool set, plus the Meta-Harness MCP tools. Its permission mode is the same as an `auto` project's.
+  - Claude: no `--tools ''`, `--allowedTools` or `--strict-mcp-config`, so your own MCP servers, skills, plugins and settings load as usual. It runs with `--permission-mode bypassPermissions`, `--add-dir` for every registered project, and the Meta-Harness tools added through `--mcp-config`.
+  - Codex: a `workspace-write` sandbox with network, every project as a writable root, and the Meta-Harness tools through the stdio bridge (it was read-only before).
+- **Its instructions** (`cos/AGENTS.md`, `CLAUDE.md`) now say it has everything its CLI can do. For real code changes it should still prefer dispatching a task (its own branch, reviewed before merge), and edit a checkout directly only when asked.
+- **Codex task runs** always have network now, not only in PR projects.
+- **"Ask" projects:** still route Claude's permission prompts to the Approval Drawer with every tool available, and Codex uses your own config untouched.
+- **Still without tools:** only the summarizer's one-shot calls (result packets, daily summaries). They are background jobs, not conversations.
+- **Agent choice:** it follows `metaharness.cos.agent` and `metaharness.cos.model`.
 
-**Build:**
-- Run the Chief of Staff with its CLI's own tools (Claude: Read, Grep, Glob, WebFetch, WebSearch, Bash, Edit, Write; Codex: its defaults) on top of the Meta-Harness MCP tools. Its working folder is `~/MetaHarness/cos/`, and projects are added with `--add-dir`.
-- Reading, searching and web access are allowed without asking. Writes, edits and Bash go through the Approval Drawer, under the same rules as WP-23 (Q14).
-- It follows the agent and model chosen for it (Agents list → a Chief of Staff row), rather than always Claude.
-- Update the system prompt and the line in the Chief of Staff header that says it "sees your projects only through Meta-Harness".
+**Not done (optional):** an Approval Drawer for the Chief of Staff itself, for anyone who wants it to ask before writing. Today it doesn't ask, like an `auto` project agent.
 
-**Done when:** a real Chief of Staff turn reads a project file and answers a question about it, and a write attempt waits in the Approval Drawer. Tests cover the new launch flags.
+Tests: launch-flag cases in `test/adapterContract.test.ts`, and `test/cos.test.ts`.
 
 ## WP-25 The Chief of Staff creates reminders and action items · Ready
 

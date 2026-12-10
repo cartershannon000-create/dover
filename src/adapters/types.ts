@@ -27,19 +27,15 @@ export interface StartOpts {
   systemAppend?: string;
   /** Extra directories the agent must be able to write, e.g. the repo's shared .git dir. */
   writableDirs?: string[];
-  /** MCP config JSON file (CoS only, M4). */
+  /** MCP config JSON file with the Meta-Harness tools (the Chief of Staff), added to the user's own MCP servers. */
   mcpConfigFile?: string;
   permissionProfile: PermissionProfile;
-  /** Network access for the sandbox (needed to push in PR finish mode). */
-  network?: boolean;
   /**
    * Ask the user before tools run (profile "ask", spec §4.6): the CLI calls this MCP tool for each
    * permission prompt. `configFile` declares the server; `tool` is the full tool name.
    */
   approvals?: { configFile: string; tool: string };
-  /** Only the Meta-Harness MCP tools, no built-in ones (the Chief of Staff, spec §4.7). */
-  mcpOnly?: boolean;
-  /** The MCP server as a stdio command, for CLIs configured that way (Codex). */
+  /** The Meta-Harness MCP server as a stdio command, for CLIs configured that way (Codex). */
   mcpBridge?: { command: string; args: string[]; env?: Record<string, string> };
   /** No tools at all: the summarizer only reads its prompt and answers (spec §4.11). */
   toolless?: boolean;

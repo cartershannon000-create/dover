@@ -84,3 +84,45 @@ for (const c of ADAPTERS) {
     });
   });
 }
+
+// Pass-through (D28): Meta-Harness never switches an agent's tools off. Only the summarizer's
+// one-shot calls run without tools.
+describe('launch flags keep the CLI whole (D28)', () => {
+  const base = (): StartOpts => ({ cwd: tmpDir(), prompt: 'hi', permissionProfile: 'auto', tmpDir: tmpDir() });
+  const claude = new ClaudeAdapter(() => fakeBin);
+  const codex = new CodexAdapter(() => fakeBin);
+
+  it('Claude: no tool limits, user MCP servers kept, Meta-Harness tools added', () => {
+    const args = claude.startSpec({ ...base(), mcpConfigFile: '/tmp/mcp.json', writableDirs: ['/work/api'] }).args;
+    expect(args).not.toContain('--tools');
+    expect(args).not.toContain('--allowedTools');
+    expect(args).not.toContain('--disallowedTools');
+    expect(args).not.toContain('--strict-mcp-config');
+    expect(args).toEqual(expect.arrayContaining(['--permission-mode', 'bypassPermissions', '--mcp-config', '/tmp/mcp.json', '--add-dir', '/work/api']));
+  });
+
+  it('Claude: "ask" projects keep every tool and route prompts to the Approval Drawer', () => {
+    const args = claude.startSpec({ ...base(), permissionProfile: 'ask', approvals: { configFile: '/tmp/a.json', tool: 'mcp__metaharness__approve' } }).args;
+    expect(args).not.toContain('--tools');
+    expect(args).toEqual(expect.arrayContaining(['--permission-prompt-tool', 'mcp__metaharness__approve']));
+  });
+
+  it('Codex: writes where it is given, with network, and gets the Meta-Harness tools when offered', () => {
+    const args = codex.startSpec({ ...base(), writableDirs: ['/work/api'], mcpBridge: { command: 'node', args: ['bridge.js'] } }).args.join(' ');
+    expect(args).toContain('sandbox_mode="workspace-write"');
+    expect(args).toContain('sandbox_workspace_write.network_access=true');
+    expect(args).toContain('writable_roots=["/work/api"]');
+    expect(args).toContain('mcp_servers.metaharness.command="node"');
+    expect(args).not.toContain('read-only');
+  });
+
+  it('Codex: "ask" projects use the user\'s own Codex config untouched', () => {
+    const args = codex.startSpec({ ...base(), permissionProfile: 'ask' }).args;
+    expect(args.join(' ')).not.toMatch(/sandbox_mode|approval_policy/);
+  });
+
+  it('only the summarizer runs toolless', () => {
+    expect(claude.startSpec({ ...base(), toolless: true }).args).toContain('--tools');
+    expect(codex.startSpec({ ...base(), toolless: true }).args.join(' ')).toContain('read-only');
+  });
+});

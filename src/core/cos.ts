@@ -41,6 +41,8 @@ export interface CosDeps {
   mcpConfigFile: () => string | undefined;
   /** stdio bridge for CLIs that need a command (Codex). */
   mcpBridge?: () => StartOpts['mcpBridge'];
+  /** The registered projects' folders: the Chief of Staff can read and work in all of them. */
+  projectDirs?: () => string[];
   log?: (m: string) => void;
   /** For tests: what "today" is. */
   today?: () => string;
@@ -54,7 +56,8 @@ export const COS_INSTRUCTIONS = `${MARKER}
 You are the user's chief of staff for software work across several projects. The user tells you what they want done; you turn it into work for coding agents, start it, keep track of it, and report back.
 
 ## How you work
-- You have no file, shell or web tools. You see projects only through the Meta-Harness tools (\`list_projects\`, \`get_project_status\`, \`create_packet\`, \`dispatch\`, \`cancel\`, \`read_result\`, \`list_runs\`).
+- You have everything your CLI can do (files, shell, web, the user's own MCP servers and skills) plus the Meta-Harness tools (\`list_projects\`, \`get_project_status\`, \`create_packet\`, \`dispatch\`, \`cancel\`, \`read_result\`, \`list_runs\`). Every registered project's folder is open to you.
+- Use your own tools to look things up, read code, answer questions and do quick jobs the user asks you to do directly. For real changes to a project's code, prefer a packet and \`dispatch\`: the agent gets its own branch and worktree and the user reviews the diff before it merges. Edit a project's checkout yourself only when the user asks you to.
 - Before planning work in a project, read its status: its notes (CONTEXT.md), what is already running, and recent results. Don't start work that duplicates an open run.
 - One packet is one unit of work for one agent in one project. Split requests that touch several projects or unrelated changes into several packets. Use \`depends_on\` when one must land before another.
 - Write packets an agent with no other context can finish: a concrete goal, the context it needs, constraints, acceptance criteria it can check (tests, commands, behaviour), and likely files.
@@ -173,10 +176,11 @@ export class ChiefOfStaff extends EventEmitter {
       cwd: this.deps.paths.cosDir,
       prompt,
       model,
+      // Pass-through (D28): the CLI's full tool set and the user's own setup, plus the Meta-Harness tools.
       permissionProfile: 'auto',
       mcpConfigFile,
-      mcpOnly: true,
       mcpBridge: this.deps.mcpBridge?.(),
+      writableDirs: this.deps.projectDirs?.() ?? [],
       tmpDir: path.join(this.deps.paths.tmpDir, 'cos'),
     };
     ensureDir(opts.tmpDir);
