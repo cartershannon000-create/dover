@@ -92,7 +92,7 @@ Decisions or reviews that need the user.
 ## Tomorrow
 The next steps the results point to.
 
-Be brief and concrete. Use only what the packets say.
+Be brief and concrete. Use only what the packets say, and say it plainly: don't add doubts about what wasn't checked unless a packet raises them.
 
 ${packets}`;
 }
@@ -114,7 +114,7 @@ Reviews, merges, pull requests and decisions, with packet ids.
 ## Tomorrow
 The most useful next steps, in order.
 
-Be brief and concrete. Use only what is below.
+Be brief and concrete. Use only what is below, and say it plainly: don't add doubts about what wasn't checked unless a project summary raises them. The user merges work; don't credit merges to "the system".
 
 Each project's summary for the day:
 ${parts}

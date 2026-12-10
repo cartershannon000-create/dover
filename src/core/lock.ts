@@ -83,3 +83,14 @@ export class SupervisorLock {
     }
   }
 }
+
+/**
+ * Who holds the supervisor lock right now, if anyone live: the background process (owner
+ * `daemon:<pid>`, D25), or a VS Code window running a Meta-Harness older than D25, which ran agents
+ * inside the window and keeps the background process from starting.
+ */
+export function lockHolder(file: string): { kind: 'daemon' | 'window'; pid: number } | undefined {
+  const cur = readJson<LockData | null>(file, null);
+  if (!cur || Date.now() - cur.heartbeat > STALE_MS || !pidAlive(cur.pid)) return undefined;
+  return { kind: cur.owner.startsWith('daemon:') ? 'daemon' : 'window', pid: cur.pid };
+}

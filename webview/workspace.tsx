@@ -71,7 +71,11 @@ export function WorkspaceApp() {
       </header>
 
       {s.paused && !s.readOnly && <div className="notice info">Dispatch is paused. Queued agents wait until you resume.</div>}
-      {s.readOnly && <div className="notice info">Connecting to the Meta-Harness background process…</div>}
+      {s.readOnly && (
+        <p className="connecting" role="status">
+          <span className="dot waiting" aria-hidden="true" /> Connecting to the background process…
+        </p>
+      )}
 
       {s.projects.length > 0 && <CosEntry cos={s.cos} />}
 
@@ -571,7 +575,9 @@ function shortPath(p: string): string {
 }
 
 const CSS = `
-.ws { padding: 14px 12px 24px; display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
+.ws { padding: 12px 10px 24px; display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
+/* Cards here are compact: list-sized slabs, not hero panels. */
+.ws .glass { border-radius: 12px; box-shadow: inset 0 1px 0 var(--dew), 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 16px -10px rgba(0, 0, 0, 0.22); }
 .ws-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 8px; padding: 2px 4px; }
 .ws-head h1 { font-size: 22px; line-height: 1.15; }
 .pulse-line { margin: 5px 0 0; font-size: 12px; }
@@ -582,23 +588,23 @@ const CSS = `
 .small { font-size: 11.5px; }
 .row-gap { margin-top: 8px; }
 
-.project { padding: 14px 12px 10px; }
+.project { padding: 9px 10px 6px; }
 .project-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .project-title { min-width: 0; cursor: pointer; border-radius: 10px; margin: -4px -6px; padding: 4px 6px; transition: background 0.15s; }
 .project-title:hover { background: rgba(var(--ink-rgb), 0.035); }
 .info-hint { font-family: var(--sans); font-size: 14px; color: var(--lichen); opacity: 0; transition: opacity 0.15s, transform 0.15s; display: inline-block; }
 .project-title:hover .info-hint, .project-title:focus-visible .info-hint { opacity: 1; transform: translateX(2px); }
-.project-title h2 { font-size: 17px; line-height: 1.25; }
-.path { color: var(--lichen); font-size: 11px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-title h2 { font-size: 14.5px; line-height: 1.3; }
+.path { color: var(--lichen); font-size: 10.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-actions { position: relative; display: flex; gap: 2px; align-items: center; flex: none; }
-.new-task-btn { margin: 8px 0 4px; padding: 4px 13px 4px 10px; }
+.new-task-btn { margin: 6px 0 3px; padding: 3px 12px 3px 9px; font-size: 12px; }
 
 .menu { position: absolute; right: 0; top: 30px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
 .menu button { text-align: left; border-radius: 10px; background: transparent; box-shadow: none; font-weight: 450; }
 .menu button:hover { background: rgba(0, 0, 0, 0.045); box-shadow: none; }
 
-.runs { list-style: none; margin: 10px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-.run { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 10px; border-radius: 10px; cursor: pointer; transition: background 0.15s; }
+.runs { list-style: none; margin: 6px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.run { display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 10px; border-radius: 8px; cursor: pointer; transition: background 0.15s; }
 .run:nth-child(even) { background: rgba(0, 0, 0, 0.03); }
 .run:hover, .run:nth-child(even):hover { background: rgba(0, 0, 0, 0.055); }
 .run-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
@@ -608,13 +614,17 @@ const CSS = `
 .err-hint { color: var(--fault); }
 .run.s-done .run-title, .run.s-cancelled .run-title { color: var(--lichen); font-weight: 400; }
 .step { flex: none; padding: 3px 11px; font-size: 12px; }
-.empty-runs { margin: 10px 2px 6px; }
+.empty-runs { margin: 6px 2px 4px; font-size: 12px; }
 .finished-toggle { font-size: 11.5px; margin: 0 0 2px; }
 .cos-entry { width: 100%; display: flex; align-items: center; gap: 9px; text-align: left; padding: 7px 10px; border-radius: 12px; font-weight: 400; }
 .cos-name { flex: 1; min-width: 0; font-weight: 500; color: var(--moss); }
 .cos-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
 .cos-count { font-size: 11.5px; color: var(--lichen); background: rgba(0, 0, 0, 0.05); border-radius: 999px; padding: 0 8px; line-height: 19px; }
 .cos-go { color: var(--faint); font-size: 16px; line-height: 1; }
+.connecting { margin: 0 4px; font-size: 12px; color: var(--lichen); display: flex; align-items: center; gap: 7px; }
+.connecting .dot { animation: mh-pulse 1.4s ease-in-out infinite; }
+@keyframes mh-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .connecting .dot { animation: none; } }
 button { white-space: nowrap; }
 
 .new-task { margin-top: 10px; padding: 10px 0 2px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
@@ -638,7 +648,7 @@ button { white-space: nowrap; }
 .input-row input { flex: 1; min-width: 0; }
 .form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
 .notice { margin-top: 10px; }
-.add-project { align-self: flex-start; }
+.add-project { align-self: flex-start; padding: 3px 12px 3px 9px; font-size: 12px; }
 
 .agents { padding: 4px 6px; }
 .agents-head { display: flex; justify-content: space-between; align-items: center; }
