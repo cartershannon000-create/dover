@@ -203,12 +203,12 @@ export const MD_CSS = `
 .md del { color: var(--lichen); }
 .md a { color: var(--blue); text-decoration: underline; text-decoration-color: rgba(44, 90, 160, 0.35); text-underline-offset: 2px; cursor: pointer; }
 .md a:hover { text-decoration-color: currentColor; }
-.md code { font-family: var(--mono); font-size: 0.88em; background: rgba(0, 0, 0, 0.055); padding: 1px 5px; border-radius: 5px; }
-.md blockquote { margin: 0 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid rgba(0, 0, 0, 0.12); color: var(--lichen); }
+.md code { font-family: var(--mono); font-size: 0.88em; background: rgba(var(--ink-rgb), 0.055); padding: 1px 5px; border-radius: 5px; }
+.md blockquote { margin: 0 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid rgba(var(--ink-rgb), 0.12); color: var(--lichen); }
 .md blockquote p { margin: 4px 0; }
 .md hr { border: none; border-top: 1px solid var(--line); margin: 16px 0; }
-.md-code { margin: 0 0 12px; border-radius: 12px; overflow: hidden; background: #fff; box-shadow: var(--chip-shadow); }
-.md-code-bar { display: flex; align-items: center; justify-content: space-between; padding: 3px 6px 3px 12px; font-size: 11.5px; color: var(--lichen); background: rgba(0, 0, 0, 0.03); border-bottom: 1px solid var(--line); }
+.md-code { margin: 0 0 12px; border-radius: 12px; overflow: hidden; background: var(--surface); box-shadow: var(--chip-shadow); }
+.md-code-bar { display: flex; align-items: center; justify-content: space-between; padding: 3px 6px 3px 12px; font-size: 11.5px; color: var(--lichen); background: rgba(var(--ink-rgb), 0.03); border-bottom: 1px solid var(--line); }
 .md-copy { padding: 1px 8px; font-size: 11.5px; }
 .md-code pre { margin: 0; padding: 10px 12px; overflow-x: auto; font-family: var(--mono); font-size: 12px; line-height: 1.55; background: transparent; border: none; border-radius: 0; white-space: pre; }
 .md-code pre code { background: none; padding: 0; font-size: inherit; }

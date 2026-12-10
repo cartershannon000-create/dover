@@ -269,7 +269,7 @@ body { overflow: hidden; min-height: 0; }
 .wordmark { font-family: var(--display); font-size: 15px; font-weight: 500; letter-spacing: -0.01em; color: var(--moss); }
 .toggles { display: inline-flex; gap: 6px; }
 .toggles button { padding: 3px 13px; font-size: 12.5px; color: var(--moss); }
-.toggles button[aria-pressed="true"] { background: rgba(0, 0, 0, 0.06); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06); }
+.toggles button[aria-pressed="true"] { background: rgba(var(--ink-rgb), 0.06); box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06); }
 .restore { margin-left: auto; font-size: 12px; }
 
 .panes { flex: 1; min-height: 0; display: flex; gap: 8px; padding: 0 10px 10px; }

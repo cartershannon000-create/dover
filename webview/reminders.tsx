@@ -7,6 +7,7 @@ import type { RemindersRequest, RemindersSnapshot, ScheduleView, ToReminders } f
 import { channel, requester, scope } from './bridge';
 import { STATUS_LOOK } from './glass';
 import { parseWhen } from '../src/core/when';
+import { useCosName } from './appearance';
 import { Dropdown } from './menu';
 import { OpenRun } from './workspace';
 
@@ -601,6 +602,7 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
   const openRun = useContext(OpenRun);
   const look = t.runStatus ? STATUS_LOOK[t.runStatus] : undefined;
   const [menu, setMenu] = useState(false);
+  const cosName = useCosName();
   const sent = !t.runId && !!t.sentAt && Date.now() - Date.parse(t.sentAt) < SENT_MS;
   if (t.kind === 'focus') return <FocusRow t={t} project={project} act={act} />;
   return (
@@ -618,11 +620,11 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
         <span className="todo-title">{t.text}</span>
         <span className="todo-meta">
           {t.by === 'cos' && (
-            <span className="by-badge" title="Added by the Chief of Staff">
+            <span className="by-badge" title={`Added by ${cosName}`}>
               <span className="by-mark" aria-hidden="true">
                 ✦
               </span>{' '}
-              Chief of Staff
+              {cosName}
             </span>
           )}
           {t.by?.startsWith('run:') && (
@@ -642,7 +644,7 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
           )}
           {sent && !t.done && (
             <span className="with-cos">
-              <span className="dot live" aria-hidden="true" /> With the Chief of Staff
+              <span className="dot live" aria-hidden="true" /> With {cosName}
             </span>
           )}
         </span>
@@ -654,7 +656,7 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
           </button>
         )}
         {!t.done && !readOnly && project && !t.runId && !sent && (
-          <button className="quiet start" title={`Send to the Chief of Staff: it plans the work for ${project} and starts it`} onClick={() => act({ action: 'start', id: t.id })}>
+          <button className="quiet start" title={`Send to ${cosName}: it plans the work for ${project} and starts it`} onClick={() => act({ action: 'start', id: t.id })}>
             ▶
           </button>
         )}
@@ -665,7 +667,7 @@ function Row({ t, project, readOnly, act }: { t: Item; project?: string; readOnl
             </button>
             {menu && (
               <div className="menu glass" role="menu" onMouseLeave={() => setMenu(false)}>
-                <button role="menuitem" className="quiet" title="Skip the Chief of Staff: the to-do text becomes the agent's first message" onClick={() => (setMenu(false), act({ action: 'startDirect', id: t.id }))}>
+                <button role="menuitem" className="quiet" title={`Skip ${cosName}: the to-do text becomes the agent's first message`} onClick={() => (setMenu(false), act({ action: 'startDirect', id: t.id }))}>
                   Start directly with {project}'s agent
                 </button>
               </div>
@@ -748,8 +750,8 @@ const CSS = `
 .quick.open { background: var(--pane-strong); }
 .quick input[type="datetime-local"] { margin-top: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 2px 0; }
-.chip { padding: 3px 10px; font-size: 11.5px; border-radius: 999px; background: #fff; }
-.chip.on { background: var(--fern); border-color: var(--fern); color: #fff; }
+.chip { padding: 3px 10px; font-size: 11.5px; border-radius: 999px; background: var(--surface); }
+.chip.on { background: var(--fern); border-color: var(--fern); color: var(--on-fern); }
 .quick-foot { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
 .quick-spacer { flex: 1; }
 .by-badge { display: inline-flex; align-items: center; gap: 3px; color: var(--moss); }
@@ -768,18 +770,18 @@ const CSS = `
 .day { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 5px 0 6px; border-radius: 10px; border: 1px solid transparent; background: transparent; font-weight: 400; min-width: 0; }
 .day:hover { background: rgba(var(--ink-rgb), 0.04); }
 .day.past { opacity: 0.55; }
-.day.today { border-color: var(--line-strong); background: #fff; }
-.day.on { background: var(--fern); border-color: var(--fern); color: #fff; opacity: 1; }
+.day.today { border-color: var(--line-strong); background: var(--surface); }
+.day.on { background: var(--fern); border-color: var(--fern); color: var(--on-fern); opacity: 1; }
 .dow { font-size: 10.5px; color: var(--lichen); }
-.day.on .dow { color: rgba(255, 255, 255, 0.8); }
+.day.on .dow { color: var(--on-fern); opacity: 0.75; }
 .dnum { font-size: 14px; font-weight: 450; line-height: 1.2; }
 .marks { height: 5px; display: flex; gap: 2px; }
 .mark { width: 4px; height: 4px; border-radius: 50%; background: var(--fern); }
-.day.on .mark { background: #fff; }
+.day.on .mark { background: var(--on-fern); }
 .focusbar { width: 70%; height: 3px; border-radius: 2px; background: rgba(var(--accent-rgb), 0.1); overflow: hidden; }
 .focusbar i { display: block; height: 100%; background: var(--live); border-radius: 2px; }
-.day.on .focusbar { background: rgba(255, 255, 255, 0.25); }
-.day.on .focusbar i { background: #fff; }
+.day.on .focusbar { background: rgba(var(--surface-rgb), 0.25); }
+.day.on .focusbar i { background: var(--on-fern); }
 .day-head { display: flex; align-items: center; justify-content: space-between; }
 .day-head button { font-size: 11.5px; padding: 2px 8px; }
 
@@ -787,7 +789,7 @@ const CSS = `
 .g-sched { margin-top: 6px; }
 .sched.off .todo-title { color: var(--lichen); }
 .switch { flex: none; width: 28px; height: 16px; padding: 0; margin-top: 2px; border-radius: 999px; border: none; background: rgba(var(--accent-rgb), 0.2); position: relative; }
-.switch i { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: left 0.15s; }
+.switch i { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: left 0.15s; }
 .switch.on { background: var(--fern); }
 .switch.on i { left: 14px; }
 .switch:hover { background: rgba(var(--accent-rgb), 0.35); }
@@ -803,7 +805,7 @@ const CSS = `
 .span input[type="date"] { flex: 1 1 100%; min-width: 0; }
 .span input[type="time"] { flex: 1 1 0; min-width: 0; }
 .todo.focus { background: var(--soft); }
-.todo.focus.live { background: #e3ebf8; }
+.todo.focus.live { background: var(--soft-strong); }
 .focus-mark { flex: none; width: 4px; align-self: stretch; min-height: 30px; border-radius: 2px; background: var(--live); margin: 0 6px 0 6px; }
 .group h3 { font-family: var(--sans); font-size: 12px; font-weight: 500; color: var(--lichen); margin: 4px 6px 4px; }
 .g-due h3 { color: var(--waiting); }

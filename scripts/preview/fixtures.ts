@@ -28,6 +28,13 @@ export interface Scenario {
   click?: string[];
   /** Text typed into fields after the clicks. */
   type?: { selector: string; text: string }[];
+  /** body[data-theme] and body[data-size] (D32); default neutral, small. */
+  theme?: 'neutral' | 'blue' | 'green' | 'night';
+  size?: 'small' | 'medium' | 'large';
+  /** body[data-cos-name]. */
+  cosName?: string;
+  /** body[data-speak]: voice mode on. */
+  speak?: boolean;
 }
 
 const now = Date.now();
@@ -93,6 +100,7 @@ const WORKSPACE: WorkspaceSnapshot = {
     { id: 'p2', name: 'billing-web', repoPath: '/Users/me/code/work/billing-web', defaultAgent: 'codex', finishMode: 'pr', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-20 * 24 * HOUR), runs: BILLING_RUNS },
     { id: 'p3', name: 'docs-site', repoPath: '/Users/me/code/docs-site', defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-40 * 24 * HOUR), runs: [] },
   ],
+  settings: { theme: 'neutral', size: 'small', cosName: 'Chief of Staff', cosAgent: '', cosModel: '', resolved: { cosAgent: 'claude', cosModel: 'haiku' }, speakReplies: false, voice: '' },
 };
 
 // The Chief of Staff is planning in billing-web: it rises to the top and says what is happening.
@@ -246,6 +254,7 @@ const COS: ToWebview = {
     { runId: 'a', packetId: '0007', title: 'Fix token refresh race', project: 'api-core', agent: 'claude', status: 'running' },
     { runId: 'f', packetId: '0013', title: 'Dark mode tokens', project: 'billing-web', agent: 'codex', status: 'queued' },
   ],
+  autoModel: 'haiku',
 };
 
 const OVERVIEW: ProjectOverview = {
@@ -335,5 +344,24 @@ export const SCENARIOS: Scenario[] = [
   { name: 'workspace-model-menu', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE), click: ['.new-task-btn', '.task-foot .dd-trigger'] },
   { name: 'workspace-add-project', page: 'workspace', surface: 'view', width: 340, height: 1250, workspace: ws(WORKSPACE), click: ['.add-project'] },
   { name: 'workspace-finish-menu', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE), click: ['.form-card .row:nth-child(2) .dd-trigger'] },
+  { name: 'settings', page: 'workspace', surface: 'view', width: 340, height: 700, workspace: ws(WORKSPACE), click: ['.icon-btn[aria-label="Settings"]'] },
+  {
+    name: 'settings-named-voice',
+    page: 'workspace',
+    surface: 'view',
+    width: 340,
+    height: 700,
+    theme: 'blue',
+    cosName: 'Ada',
+    workspace: ws({ ...WORKSPACE, settings: { ...WORKSPACE.settings!, theme: 'blue', cosName: 'Ada', speakReplies: true } }),
+    click: ['.icon-btn[aria-label="Settings"]', '.settings-row:first-child .dd-trigger'],
+  },
+  ...(['blue', 'green', 'night'] as const).flatMap((theme): Scenario[] => [
+    { ...tab(`theme-${theme}-tab`, 1400, [choices, COS]), theme },
+    { name: `theme-${theme}-workspace`, page: 'workspace', surface: 'view', width: 340, height: 900, theme, workspace: ws(WORKSPACE_COS_LIVE) },
+    { name: `theme-${theme}-chat`, page: 'chat', surface: 'docked', width: 340, height: 900, theme, chat: richChat },
+  ]),
+  { name: 'sidebar-cos-voice', page: 'chat', surface: 'docked', width: 340, height: 900, cosName: 'Ada', speak: true, chat: [choices, COS] },
+  { name: 'size-large-workspace', page: 'workspace', surface: 'view', width: 340, height: 900, size: 'large', workspace: ws(WORKSPACE) },
   { name: 'connecting-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws({ ...WORKSPACE, agents: null, readOnly: true }) },
 ];

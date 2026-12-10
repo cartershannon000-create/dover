@@ -40,7 +40,7 @@ export interface DaemonSettings {
   prPollMinutes: number;
   agents: Partial<Record<AgentKind, AdapterSettings>>;
   /** The Chief of Staff's CLI and model (D11). */
-  cos?: { agent: AgentKind; model: string };
+  cos?: { agent: AgentKind; model: string; /** What the user calls it (D32). */ name?: string };
   /** Session summaries (spec §4.11). Empty agent = the run's own agent; empty model = a small one. */
   summarizer?: { enabled: boolean; agent: AgentKind | ''; model: string };
   /** GitHub issues as intake (spec §4.12). The token is VS Code's GitHub sign-in, if any; without one, `gh` is used. */

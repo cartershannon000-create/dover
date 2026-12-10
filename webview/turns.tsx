@@ -271,34 +271,34 @@ function compact(n: number): string {
 
 export const TURNS_CSS = `
 .work { margin: 14px 0; }
-.work-head { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 12px 5px 9px; border-radius: 999px; background: rgba(255, 255, 255, 0.6); box-shadow: var(--chip-shadow); color: var(--moss); font-weight: 400; }
+.work-head { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 5px 12px 5px 9px; border-radius: 999px; background: rgba(var(--surface-rgb), 0.6); box-shadow: var(--chip-shadow); color: var(--moss); font-weight: 400; }
 .work-head:disabled { opacity: 1; cursor: default; }
-.work-head:hover:not(:disabled) { background: #fff; }
-.work-mark { flex: none; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(from 200deg, #c7c7cc, #8e8e93, #c7c7cc); -webkit-mask: radial-gradient(circle, transparent 3.5px, #000 4px); mask: radial-gradient(circle, transparent 3.5px, #000 4px); }
+.work-head:hover:not(:disabled) { background: var(--surface); }
+.work-mark { flex: none; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(from 200deg, var(--g3), var(--g1), var(--g3)); -webkit-mask: radial-gradient(circle, transparent 3.5px, #000 4px); mask: radial-gradient(circle, transparent 3.5px, #000 4px); }
 .work.live .work-mark { background: conic-gradient(from 0deg, transparent 0 25%, var(--moss) 100%); animation: mh-spin 0.9s linear infinite; }
 .work-title { font-weight: 500; font-size: 12.5px; white-space: nowrap; }
 .work-sub { font-size: 12px; color: var(--lichen); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-sub code { font-size: 11px; }
-.shimmer { background: linear-gradient(90deg, var(--lichen) 0%, var(--lichen) 40%, #c7c7cc 50%, var(--lichen) 60%, var(--lichen) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mh-shimmer 2.2s linear infinite; }
+.shimmer { background: linear-gradient(90deg, var(--lichen) 0%, var(--lichen) 40%, var(--g3) 50%, var(--lichen) 60%, var(--lichen) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mh-shimmer 2.2s linear infinite; }
 .work-chev { flex: none; width: 6px; height: 6px; border-right: 1.5px solid var(--faint); border-bottom: 1.5px solid var(--faint); transform: translateY(-2px) rotate(45deg); transition: transform 0.15s; margin-left: 2px; }
 .work.open .work-chev { transform: translateY(1px) rotate(-135deg); }
 
 .timeline { list-style: none; margin: 8px 0 4px 6px; padding: 0 0 0 14px; border-left: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 2px; }
 .step { position: relative; display: flex; align-items: flex-start; min-width: 0; }
-.step-dot { position: absolute; left: -18.5px; top: 9px; width: 8px; height: 8px; border-radius: 50%; background: #d1d1d6; box-shadow: 0 0 0 3px var(--mist); }
-.step.ok .step-dot { background: #aeb4ba; }
+.step-dot { position: absolute; left: -18.5px; top: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--g4); box-shadow: 0 0 0 3px var(--mist); }
+.step.ok .step-dot { background: var(--g2); }
 .step.fail .step-dot { background: var(--fault); }
 .step.pending .step-dot { background: var(--moss); animation: breathe 2s ease-out infinite; }
-.step.note .step-dot, .step.thinking .step-dot { background: transparent; border: 1.5px solid #c7c7cc; }
+.step.note .step-dot, .step.thinking .step-dot { background: transparent; border: 1.5px solid var(--g3); }
 .step-main { flex: 1; min-width: 0; }
 .step-line { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; background: transparent; box-shadow: none; border-radius: 8px; padding: 3px 8px; font-weight: 400; color: var(--moss); font-size: 12.5px; }
-.step-line:hover { background: rgba(0, 0, 0, 0.04); box-shadow: none; }
+.step-line:hover { background: rgba(var(--ink-rgb), 0.04); box-shadow: none; }
 .step-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step-label code { font-size: 11.5px; }
 .step-detail { flex: none; font-size: 11.5px; color: var(--faint); }
 .step-fail { flex: none; font-size: 11.5px; color: var(--fault); }
 .step-body { padding: 2px 8px 6px; }
-.step-body pre { margin: 4px 0 0; max-height: 260px; overflow: auto; font-family: var(--mono); font-size: 11.5px; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.035); border: none; white-space: pre-wrap; }
+.step-body pre { margin: 4px 0 0; max-height: 260px; overflow: auto; font-family: var(--mono); font-size: 11.5px; padding: 8px 10px; border-radius: 10px; background: rgba(var(--ink-rgb), 0.035); border: none; white-space: pre-wrap; }
 .step-text { padding: 3px 8px; color: var(--lichen); }
 .step-text .md { font-size: 12.5px; line-height: 1.55; color: var(--lichen); }
 .step-text .md p { margin: 0 0 4px; }
@@ -310,6 +310,7 @@ export const TURNS_CSS = `
 /** The working block's animations: @-rules, so kept out of the scoped sheet. */
 export const TURNS_MOTION = `
 @keyframes mh-spin { to { transform: rotate(360deg); } }
+@keyframes mh-pulse { 50% { opacity: 0.35; } }
 @keyframes mh-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
 @media (prefers-reduced-motion: reduce) { .chat .work.live .work-mark, .chat .shimmer { animation: none; } .chat .shimmer { color: var(--lichen); background: none; } }
 `;

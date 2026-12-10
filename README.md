@@ -14,6 +14,7 @@ The spec is `docs/spec.md`, and the remaining work is in `docs/BACKLOG.md`. CLI 
 | M3: finish flows | **Built.** Finish → diff review → merge/discard (local), PR detection + 10-minute polling + cleanup (PR), worktree cleanup that never discards uncommitted work. Caps/queue/lock/kill switch/audit landed in M1 |
 | M5: summaries | **Built.** Session summaries (result packets + CONTEXT.md after every task), History of every finished task, daily per-project summaries and a cross-project digest at 18:00 or on Close Day |
 | M4: Chief of Staff | **Built.** MCP tool server in the background process; CoS chat that plans packets and dispatches them, with live cards. It keeps your Reminders (adds, reschedules, ticks off), adds and removes projects, and closes tasks; task agents can add reminders too (WP-25) |
+| UI | Settings page (gear in Workspace): Neutral, Blue, Green and Night themes; Small/Medium/Large; rename the Chief of Staff, its agent and model (cheapest by default); replies read aloud in voice mode (D32) |
 | M6, M7 | Calendars still to come. Built: reminders, to-dos (▶ goes to the Chief of Staff), GitHub-issue intake, the week strip, focus blocks, schedules, release CI (VSIX on tag), Check for Updates. Remaining work: docs/BACKLOG.md |
 
 ## Develop (macOS)

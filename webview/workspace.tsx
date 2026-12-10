@@ -4,7 +4,9 @@ import type { RunCommand } from '../src/ui/chatPanel';
 import type { AgentInfo, ToWorkspace, WorkspaceRequest, WorkspaceSnapshot } from '../src/ui/workspaceView';
 import { channel, requester, scope } from './bridge';
 import { OUTCOME_WORD, STATUS_LOOK } from './glass';
+import { useCosName } from './appearance';
 import { AgentModelMenu, Dropdown, modelLabel } from './menu';
+import { Settings, SETTINGS_CSS } from './settings';
 
 const ch = channel<ToWorkspace, unknown>('workspace');
 const req = requester<WorkspaceRequest>(ch);
@@ -23,6 +25,7 @@ type ProjectWithRuns = WorkspaceSnapshot['projects'][number];
 export function WorkspaceApp() {
   const [s, setS] = useState<WorkspaceSnapshot>();
   const [adding, setAdding] = useState(false);
+  const [settings, setSettings] = useState(false);
 
   useEffect(() => {
     const off = ch.listen((m) => m.type === 'state' && setS(m.state));
@@ -38,8 +41,22 @@ export function WorkspaceApp() {
       setAdding(true);
     }
   }, [s?.addProjectAsk]);
+  // The Settings command, likewise.
+  const seenSettingsAsk = useRef(Date.now() - 10_000);
+  useEffect(() => {
+    if (s?.settingsAsk && s.settingsAsk > seenSettingsAsk.current) {
+      seenSettingsAsk.current = s.settingsAsk;
+      setSettings(true);
+    }
+  }, [s?.settingsAsk]);
 
   if (!s) return null;
+  if (settings && s.settings)
+    return (
+      <div className="ws">
+        <Settings s={s.settings} agents={s.agents} req={req} onClose={() => setSettings(false)} />
+      </div>
+    );
   const runs = s.projects.flatMap((p) => p.runs);
   const working = runs.filter((r) => ACTIVE.includes(r.status)).length;
   const queued = runs.filter((r) => r.status === 'queued').length;
@@ -56,8 +73,9 @@ export function WorkspaceApp() {
             {needsYou ? <span className="needs"> · {needsYou} need{needsYou === 1 ? 's' : ''} you</span> : null}
           </p>
         </div>
-        {!s.readOnly && (
-          <div className="head-actions">
+        <div className="head-actions">
+          {!s.readOnly && (
+            <>
             <button className="quiet" title={s.paused ? 'Let queued agents start again' : 'Stop new agents from starting; running ones finish'} onClick={() => req({ action: 'togglePause' })}>
               {s.paused ? 'Resume dispatch' : 'Pause'}
             </button>
@@ -66,8 +84,14 @@ export function WorkspaceApp() {
                 Stop all
               </button>
             )}
-          </div>
-        )}
+            </>
+          )}
+          {s.settings && (
+            <button className="quiet icon-btn" title="Settings: theme, size, Chief of Staff, voice" aria-label="Settings" onClick={() => setSettings(true)}>
+              <GearIcon />
+            </button>
+          )}
+        </div>
       </header>
 
       {s.paused && !s.readOnly && <div className="notice info">Dispatch is paused. Queued agents wait until you resume.</div>}
@@ -102,13 +126,14 @@ export function WorkspaceApp() {
 /** The Chief of Staff, at the top of Workspace: one place to ask for work across projects. */
 function CosEntry({ cos }: { cos?: WorkspaceSnapshot['cos'] }) {
   const openCos = useContext(OpenCos);
+  const name = useCosName();
   const running = cos?.status === 'running';
   return (
     <button className="cos-entry" onClick={openCos} title="Ask for work across your projects: it plans, then starts the agents">
       <span className="ico cos" aria-hidden="true">
         ✦
       </span>
-      <span className="cos-name">Chief of Staff</span>
+      <span className="cos-name">{name}</span>
       {running ? (
         <span className="cos-state live-word">
           <span className="dot live" aria-hidden="true" /> Working
@@ -137,6 +162,7 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
   const act = (r: WorkspaceRequest) => req(r).catch((e: Error) => setError(e.message));
   const openProject = useContext(OpenProject);
   const openCos = useContext(OpenCos);
+  const cosName = useCosName();
   const working = !!p.cosDoing || open.some((r) => ['starting', 'running', 'queued'].includes(r.status));
 
   return (
@@ -146,24 +172,27 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
           className="project-title"
           role="button"
           tabIndex={0}
-          title="Show this project's summary and notes in Chat"
+          title={`${p.repoPath}\nShow this project's summary and notes in Chat`}
           onClick={() => openProject(p.id)}
           onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openProject(p.id))}
         >
           <h2>
             {p.name} <span className="info-hint" aria-hidden="true">›</span>
           </h2>
-          <div className="muted small">
-            {agentLabel} · {p.finishMode === 'pr' ? 'Pull requests' : 'Review & merge here'}
+          <div className="project-meta">
+            {agentLabel} · {p.finishMode === 'pr' ? 'Pull requests' : 'Merge here'}
             {p.permissionProfile === 'ask' ? ' · Asks first' : ''}
-          </div>
-          <div className="mono path" title={p.repoPath}>
-            {shortPath(p.repoPath)}
+            {open.length ? ` · ${open.length} open` : ''}
           </div>
         </div>
         {!readOnly && (
           <div className="project-actions">
-            <button className="quiet" aria-label="More project actions" aria-expanded={menu} onClick={() => setMenu(!menu)}>
+            {!composing && (
+              <button className="quiet icon-btn new-task-btn" aria-label={`New task in ${p.name}`} title="New task" onClick={() => setComposing(true)}>
+                <PlusIcon />
+              </button>
+            )}
+            <button className="quiet icon-btn" aria-label="More project actions" aria-expanded={menu} onClick={() => setMenu(!menu)}>
               ⋯
             </button>
             {menu && (
@@ -193,11 +222,11 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
       </div>
 
       {p.cosDoing && (
-        <button type="button" className="live-line" title="The Chief of Staff is working on this project. Open its conversation" onClick={openCos}>
+        <button type="button" className="live-line" title={`${cosName} is working on this project. Open its conversation`} onClick={openCos}>
           <span className="ico cos mini" aria-hidden="true">
             ✦
           </span>
-          <span className="live-who">Chief of Staff</span>
+          <span className="live-who">{cosName}</span>
           <span className="live-what shimmer">{p.cosDoing}</span>
         </button>
       )}
@@ -214,12 +243,6 @@ function ProjectCard({ p, agents, readOnly }: { p: ProjectWithRuns; agents: Agen
             <RunRow key={r.runId} r={r} doing={p.activity?.[r.runId]} agents={agents} readOnly={readOnly} onError={setError} />
           ))}
         </ul>
-      )}
-      {!open.length && !composing && <p className="muted small empty-runs">No open tasks.</p>}
-      {!readOnly && !composing && (
-        <button className="new-task-btn" onClick={() => setComposing(true)}>
-          + New task
-        </button>
       )}
 
       {finished.length > 0 && (
@@ -580,69 +603,65 @@ function AgentsPane({ agents }: { agents: AgentInfo[] | null }) {
   );
 }
 
-function shortPath(p: string): string {
-  const parts = p.split(/[\\/]/).filter(Boolean);
-  return parts.length > 3 ? `…/${parts.slice(-2).join('/')}` : p;
-}
 
 const CSS = `
-.ws { padding: 12px 10px 24px; display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
-/* Cards here are compact: list-sized slabs, not hero panels. */
-.ws .glass { border-radius: 12px; box-shadow: inset 0 1px 0 var(--dew), 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 16px -10px rgba(0, 0, 0, 0.22); }
-.ws-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 4px 8px; padding: 2px 4px; }
+.ws { padding: 8px 8px 20px; display: flex; flex-direction: column; gap: 6px; max-width: 560px; }
+/* Flat and list-like (D32): hairline slabs with a whisper of shadow, not raised tiles. */
+.ws .glass { border-radius: 10px; border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03); backdrop-filter: none; }
+.ws-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; padding: 0 2px 0 4px; min-height: 26px; }
 .ws-head h1 { font-size: 22px; line-height: 1.15; }
-.pulse-line { margin: 5px 0 0; font-size: 12px; }
+.pulse-line { margin: 0; font-size: 11.5px; }
 .pulse-line > span { white-space: nowrap; }
 .live-word { color: var(--live); font-weight: 500; }
 .needs { color: var(--waiting); font-weight: 500; }
-.head-actions { display: flex; gap: 2px; margin-top: 2px; }
+.head-actions { display: flex; gap: 0; align-items: center; }
+.head-actions button.quiet { padding: 3px 7px; font-size: 11.5px; }
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0 !important; border-radius: 7px; }
 .small { font-size: 11.5px; }
 .row-gap { margin-top: 8px; }
 
-.project { padding: 9px 10px 6px; }
-.project-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
-.project-title { min-width: 0; cursor: pointer; border-radius: 10px; margin: -4px -6px; padding: 4px 6px; transition: background 0.15s; }
+.project { padding: 7px 6px 5px 8px; }
+.project-head { display: flex; justify-content: space-between; gap: 6px; align-items: center; }
+.project-title { min-width: 0; flex: 1; cursor: pointer; border-radius: 7px; margin: -3px -4px; padding: 3px 4px; transition: background 0.15s; }
 .project-title:hover { background: rgba(var(--ink-rgb), 0.035); }
 .info-hint { font-family: var(--sans); font-size: 14px; color: var(--lichen); opacity: 0; transition: opacity 0.15s, transform 0.15s; display: inline-block; }
 .project-title:hover .info-hint, .project-title:focus-visible .info-hint { opacity: 1; transform: translateX(2px); }
-.project-title h2 { font-size: 14.5px; line-height: 1.3; }
-.path { color: var(--lichen); font-size: 10.5px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.project-actions { position: relative; display: flex; gap: 2px; align-items: center; flex: none; }
-.new-task-btn { margin: 6px 0 3px; padding: 3px 12px 3px 9px; font-size: 12px; }
+.project-title h2 { font-family: var(--sans); font-size: 13px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; }
+.project-meta { color: var(--lichen); font-size: 11px; margin-top: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.project-actions { position: relative; display: flex; gap: 0; align-items: center; flex: none; }
 
 .menu { position: absolute; right: 0; top: 30px; z-index: 5; padding: 4px; display: flex; flex-direction: column; min-width: 210px; background: var(--pane-strong); }
 .menu button { text-align: left; border-radius: 10px; background: transparent; box-shadow: none; font-weight: 450; }
-.menu button:hover { background: rgba(0, 0, 0, 0.045); box-shadow: none; }
+.menu button:hover { background: rgba(var(--ink-rgb), 0.045); box-shadow: none; }
 
-.runs { list-style: none; margin: 6px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 3px; }
-.run { display: flex; align-items: center; gap: 10px; padding: 5px 8px 5px 10px; border-radius: 8px; cursor: pointer; transition: background 0.15s; }
-.run:nth-child(even) { background: rgba(0, 0, 0, 0.03); }
-.run:hover, .run:nth-child(even):hover { background: rgba(0, 0, 0, 0.055); }
+.runs { list-style: none; margin: 4px -2px 0; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.run { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 6px; border-radius: 7px; cursor: pointer; transition: background 0.15s; }
+.run:hover { background: rgba(var(--ink-rgb), 0.045); }
 .run-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-.run-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
-.packet { font-family: var(--mono); font-size: 10.5px; color: var(--lichen); }
-.run-meta { font-size: 11.5px; color: var(--lichen); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; font-size: 12.5px; line-height: 1.35; }
+.packet { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.run-meta { font-size: 11px; line-height: 1.35; color: var(--lichen); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .err-hint { color: var(--fault); }
 .run.s-done .run-title, .run.s-cancelled .run-title { color: var(--lichen); font-weight: 400; }
-.step { flex: none; padding: 3px 11px; font-size: 12px; }
-.empty-runs { margin: 6px 2px 4px; font-size: 12px; }
-.finished-toggle { font-size: 11.5px; margin: 0 0 2px; }
-.cos-entry { width: 100%; display: flex; align-items: center; gap: 9px; text-align: left; padding: 7px 10px; border-radius: 12px; font-weight: 400; }
+.step { flex: none; padding: 2px 10px; font-size: 11.5px; line-height: 18px; }
+.finished-toggle { font-size: 11px; margin: 2px 0 0 -2px; padding: 2px 6px; }
+.cos-entry { width: 100%; display: flex; align-items: center; gap: 8px; text-align: left; padding: 6px 8px; border-radius: 10px; font-weight: 400; border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03); }
+.cos-entry:hover { box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05); }
 .cos-name { flex: 1; min-width: 0; font-weight: 500; color: var(--moss); }
 .cos-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-.cos-count { font-size: 11.5px; color: var(--lichen); background: rgba(0, 0, 0, 0.05); border-radius: 999px; padding: 0 8px; line-height: 19px; }
+.cos-count { font-size: 11.5px; color: var(--lichen); background: rgba(var(--ink-rgb), 0.05); border-radius: 999px; padding: 0 8px; line-height: 19px; }
 .cos-go { color: var(--faint); font-size: 16px; line-height: 1; }
 .connecting { margin: 0 4px; font-size: 12px; color: var(--lichen); display: flex; align-items: center; gap: 7px; }
 .connecting .dot { animation: mh-pulse 1.4s ease-in-out infinite; }
 
-/* Live: a project someone is working on glows faintly and says what is happening. */
-.project.live { box-shadow: inset 0 1px 0 var(--dew), 0 0 0 1px rgba(31, 138, 85, 0.22), 0 18px 40px -24px rgba(31, 138, 85, 0.35); }
-.live-line { width: 100%; display: flex; align-items: center; gap: 7px; margin: 8px 0 2px; padding: 6px 9px; border-radius: 10px; background: rgba(0, 0, 0, 0.035); box-shadow: none; font-weight: 400; font-size: 12px; text-align: left; min-width: 0; }
-.live-line:hover { background: rgba(0, 0, 0, 0.06); box-shadow: none; }
+/* Live: a project someone is working on gets a green hairline and says what is happening. */
+.project.live { border-color: rgba(31, 138, 85, 0.35); box-shadow: 0 0 0 1px rgba(31, 138, 85, 0.12), 0 6px 18px -12px rgba(31, 138, 85, 0.4); }
+.live-line { width: 100%; display: flex; align-items: center; gap: 7px; margin: 5px 0 1px; padding: 4px 7px; border-radius: 7px; background: rgba(var(--ink-rgb), 0.035); box-shadow: none; font-weight: 400; font-size: 12px; text-align: left; min-width: 0; }
+.live-line:hover { background: rgba(var(--ink-rgb), 0.06); box-shadow: none; }
 .ico.cos.mini { width: 16px; height: 16px; font-size: 9px; border-radius: 5px; flex: none; }
 .live-who { flex: none; font-weight: 500; color: var(--moss); }
 .live-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.shimmer { background: linear-gradient(90deg, var(--lichen) 0%, var(--lichen) 40%, #c7c7cc 50%, var(--lichen) 60%, var(--lichen) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mh-shimmer 2.2s linear infinite; }
+.shimmer { background: linear-gradient(90deg, var(--lichen) 0%, var(--lichen) 40%, var(--g3) 50%, var(--lichen) 60%, var(--lichen) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mh-shimmer 2.2s linear infinite; }
 button { white-space: nowrap; }
 
 .new-task { margin-top: 10px; padding: 10px 0 2px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
@@ -656,8 +675,8 @@ button { white-space: nowrap; }
 .form-card { padding: 16px 16px 14px; }
 .form-card h2 { font-size: 18px; }
 .lede { margin: 4px 0 12px; font-size: 12.5px; line-height: 1.5; }
-.folder-field { display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 0; border: 1px solid var(--line); border-radius: 12px; background: rgba(255, 255, 255, 0.8); }
-.folder-field:focus-within { border-color: rgba(0, 0, 0, 0.18); background: #fff; }
+.folder-field { display: flex; align-items: center; gap: 2px; padding: 3px 4px 3px 0; border: 1px solid var(--line); border-radius: 12px; background: rgba(var(--surface-rgb), 0.8); }
+.folder-field:focus-within { border-color: rgba(var(--ink-rgb), 0.18); background: var(--surface); }
 .folder-field input { flex: 1; min-width: 0; border: none; background: transparent; }
 .folder-field input:focus-visible { outline: none; }
 .folder-field button { flex: none; }
@@ -666,11 +685,12 @@ button { white-space: nowrap; }
 .input-row input { flex: 1; min-width: 0; }
 .form-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 14px; }
 .notice { margin-top: 10px; }
-.add-project { align-self: flex-start; padding: 3px 12px 3px 9px; font-size: 12px; }
+.add-project { align-self: flex-start; padding: 3px 8px; font-size: 11.5px; background: transparent; box-shadow: none; color: var(--lichen); }
+.add-project:hover { background: rgba(var(--ink-rgb), 0.05); box-shadow: none; color: var(--moss); }
 
-.agents { padding: 4px 6px; }
+.agents { padding: 4px 4px; margin-top: 6px; font-size: 12px; }
 .agents-head { display: flex; justify-content: space-between; align-items: center; }
-.agents h3 { font-size: 12px; font-family: var(--sans); font-weight: 500; color: var(--lichen); letter-spacing: 0; }
+.agents h3 { font-size: 11px; font-family: var(--sans); font-weight: 500; color: var(--lichen); letter-spacing: 0; }
 .agents ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .agents li { display: flex; align-items: center; gap: 8px; }
 .agent-name { font-weight: 450; min-width: 58px; }
@@ -688,4 +708,21 @@ const MOTION = `
 @media (prefers-reduced-motion: reduce) { .ws .connecting .dot, .ws .shimmer { animation: none; } .ws .shimmer { color: var(--lichen); background: none; } }
 `;
 
-export const WORKSPACE_CSS = scope(CSS, '.ws') + MOTION;
+function PlusIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+      <path d="M8 3.5v9M3.5 8h9" />
+    </svg>
+  );
+}
+
+function GearIcon() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="8" cy="8" r="2.2" />
+      <path d="M8 1.6v1.6M8 12.8v1.6M1.6 8h1.6M12.8 8h1.6M3.5 3.5l1.1 1.1M11.4 11.4l1.1 1.1M3.5 12.5l1.1-1.1M11.4 4.6l1.1-1.1" />
+    </svg>
+  );
+}
+
+export const WORKSPACE_CSS = scope(CSS + SETTINGS_CSS, '.ws') + MOTION;

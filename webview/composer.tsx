@@ -39,6 +39,7 @@ export function Composer({
   onAddFiles,
   listenPicked,
   notice,
+  voice,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -55,6 +56,8 @@ export function Composer({
   /** Subscribes to files picked after onAddFiles; returns an unsubscribe. */
   listenPicked?: (fn: (paths: string[]) => void) => () => void;
   notice?: ReactNode;
+  /** Voice mode (D32): replies read aloud; the hint says how to dictate. */
+  voice?: { on: boolean; speaking: boolean; toggle: () => void; stop: () => void };
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
   const [files, setFiles] = useState<string[]>([]);
@@ -213,7 +216,26 @@ export function Composer({
               </span>
             </button>
           )}
-          {notice && <span className="composer-notice">{notice}</span>}
+          {voice && (
+            <button
+              type="button"
+              className={`tool-btn voice ${voice.on ? 'on' : ''} ${voice.speaking ? 'speaking' : ''}`}
+              title={voice.speaking ? 'Stop reading aloud' : voice.on ? 'Voice mode is on: replies are read aloud. Click to turn it off' : 'Voice mode: read replies aloud, and dictate your messages'}
+              aria-label="Voice mode"
+              aria-pressed={voice.on}
+              disabled={disabled}
+              onClick={() => {
+                if (voice.speaking) return voice.stop();
+                voice.toggle();
+                box.current?.focus();
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                <path d="M2.5 6.5v3M5 4.5v7M7.75 2.5v11M10.5 5v6M13.25 7v2" />
+              </svg>
+            </button>
+          )}
+          {(notice || voice?.speaking) && <span className="composer-notice">{notice ?? 'Reading aloud…'}</span>}
           <span className="composer-spacer" />
           {model && <ModelMenu pick={model} disabled={disabled} />}
           {busy && onStop ? (
@@ -281,32 +303,34 @@ function ModelMenu({ pick, disabled }: { pick: ModelPick; disabled?: boolean }) 
 
 export const COMPOSER_CSS = `
 footer.composer { flex: none; position: relative; width: calc(100% - 24px); max-width: 720px; margin: 0 auto 12px; }
-.composer-box { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 6px; border-radius: 16px; background: #fff; border: 1px solid rgba(0, 0, 0, 0.08); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px -18px rgba(0, 0, 0, 0.28); transition: border-color 0.12s, box-shadow 0.12s; }
-.composer-box:focus-within { border-color: rgba(0, 0, 0, 0.2); }
+.composer-box { display: flex; flex-direction: column; gap: 2px; padding: 8px 8px 6px; border-radius: 16px; background: var(--surface); border: 1px solid rgba(var(--ink-rgb), 0.08); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 10px 28px -18px rgba(0, 0, 0, 0.28); transition: border-color 0.12s, box-shadow 0.12s; }
+.composer-box:focus-within { border-color: rgba(var(--ink-rgb), 0.2); }
 .composer-box textarea { min-height: 22px; max-height: 220px; border: none; background: transparent; padding: 3px 6px; resize: none; font-size: 13.5px; line-height: 1.5; box-shadow: none; overflow-y: auto; }
 .composer-box textarea:focus, .composer-box textarea:focus-visible { background: transparent; outline: none; box-shadow: none; }
 .composer-tools { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .composer-spacer { flex: 1; }
+.tool-btn.voice.on { color: var(--live); }
+.tool-btn.voice.speaking svg { animation: mh-pulse 1.2s ease-in-out infinite; }
 .composer-notice { font-size: 11.5px; color: var(--lichen); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 4px; }
 .tool-btn { flex: none; width: 28px; height: 28px; padding: 0; display: grid; place-items: center; border-radius: 8px; background: transparent; box-shadow: none; color: var(--lichen); }
-.tool-btn:hover:not(:disabled), .tool-btn.on { background: rgba(0, 0, 0, 0.055); color: var(--moss); box-shadow: none; }
+.tool-btn:hover:not(:disabled), .tool-btn.on { background: rgba(var(--ink-rgb), 0.055); color: var(--moss); box-shadow: none; }
 .slash-glyph { font-family: var(--mono); font-size: 13px; font-weight: 500; line-height: 1; }
 .send { width: 28px; height: 28px; padding: 0; border-radius: 50%; display: grid; place-items: center; flex: none; margin-left: 4px; }
-.send:disabled { opacity: 1; background: #d1d1d6; border-color: #d1d1d6; color: #fff; }
+.send:disabled { opacity: 1; background: var(--g4); border-color: var(--g4); color: #fff; }
 .model-dd .dd-trigger { background: transparent; box-shadow: none; padding: 3px 8px; font-size: 12px; color: var(--lichen); font-weight: 450; border-radius: 8px; }
-.model-dd .dd-trigger:hover { background: rgba(0, 0, 0, 0.055); color: var(--moss); }
+.model-dd .dd-trigger:hover { background: rgba(var(--ink-rgb), 0.055); color: var(--moss); }
 .dd.up .dd-menu { top: auto; bottom: calc(100% + 8px); }
 .model-static { font-size: 12px; color: var(--faint); padding: 0 8px; }
 .file-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 2px 4px; }
-.file-chip { display: inline-flex; align-items: center; gap: 3px; max-width: 220px; padding: 2px 4px 2px 8px; border-radius: 7px; background: rgba(0, 0, 0, 0.05); font-size: 12px; color: var(--moss); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-chip { display: inline-flex; align-items: center; gap: 3px; max-width: 220px; padding: 2px 4px 2px 8px; border-radius: 7px; background: rgba(var(--ink-rgb), 0.05); font-size: 12px; color: var(--moss); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .file-at { color: var(--faint); font-family: var(--mono); }
 .file-x { width: 18px; height: 18px; padding: 0; border-radius: 5px; background: transparent; box-shadow: none; color: var(--lichen); font-size: 13px; line-height: 1; }
-.file-x:hover { background: rgba(0, 0, 0, 0.07); box-shadow: none; }
-.slash-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; max-height: 300px; overflow-y: auto; padding: 6px; border-radius: 14px; border: 1px solid rgba(0, 0, 0, 0.06); background: rgba(251, 251, 251, 0.98); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 18px 40px -12px rgba(0, 0, 0, 0.25); }
+.file-x:hover { background: rgba(var(--ink-rgb), 0.07); box-shadow: none; }
+.slash-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; max-height: 300px; overflow-y: auto; padding: 6px; border-radius: 14px; border: 1px solid rgba(var(--ink-rgb), 0.06); background: rgba(var(--menu-rgb), 0.98); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05), 0 18px 40px -12px rgba(0, 0, 0, 0.25); }
 .slash-group + .slash-group { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
 .slash-head { font-size: 11.5px; color: var(--faint); padding: 4px 10px 2px; }
 .slash-item { width: 100%; display: flex; align-items: baseline; gap: 10px; text-align: left; padding: 6px 10px; border-radius: 9px; background: transparent; box-shadow: none; font-weight: 400; color: var(--moss); }
-.slash-item.on, .slash-item:hover { background: rgba(0, 0, 0, 0.05); box-shadow: none; }
+.slash-item.on, .slash-item:hover { background: rgba(var(--ink-rgb), 0.05); box-shadow: none; }
 .slash-label { flex: none; font-size: 12.5px; }
 .slash-hint { min-width: 0; font-size: 11.5px; color: var(--lichen); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 `;

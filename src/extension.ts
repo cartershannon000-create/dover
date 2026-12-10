@@ -28,12 +28,14 @@ import { TodoStore } from './core/todos';
 import { resultDone, todoIntake, todoUpdates } from './core/intake';
 import { compareVersions, latestRelease, repoSlug } from './core/updates';
 import { SignInState, signInAfter } from './core/signin';
-import { AgentInfo, KNOWN_MODELS, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
+import { AgentInfo, appearance, broadcastAppearance, cheapestModel, KNOWN_MODELS, SettingKey, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const out = vscode.window.createOutputChannel('Meta-Harness', { log: true });
   const cfg = () => vscode.workspace.getConfiguration('metaharness');
   const defaultAgent = (): AgentKind => cfg().get<AgentKind>('defaultAgent') ?? 'claude';
+  /** The Chief of Staff runs on your main agent unless set otherwise, on its cheapest model (D32). */
+  const cosAgent = (): AgentKind => (cfg().get<string>('cos.agent') || defaultAgent()) as AgentKind;
 
   const paths = new HarnessPaths(cfg().get<string>('home') || '~/MetaHarness');
   ensureDir(paths.home);
@@ -74,8 +76,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       maxResumeAttempts: cfg().get<number>('resume.maxAttempts') ?? 3,
       prPollMinutes: cfg().get<number>('pr.pollMinutes') ?? 10,
       cos: {
-        agent: (cfg().get<string>('cos.agent') || 'claude') as AgentKind,
-        model: cfg().get<string>('cos.model') ?? '',
+        agent: cosAgent(),
+        model: cfg().get<string>('cos.model') || cheapestModel(cosAgent()),
+        name: appearance().cosName,
       },
       issues: { pollMinutes: cfg().get<number>('issues.pollMinutes') ?? 15, githubToken },
       daily: { time: cfg().get<string>('daily.time') || '18:00' },
@@ -117,6 +120,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (!e.affectsConfiguration('metaharness')) return;
       sup.pushSettings();
+      if (['theme', 'size', 'cos.name', 'voice'].some((k) => e.affectsConfiguration(`metaharness.${k}`))) broadcastAppearance();
+      if (e.affectsConfiguration('metaharness.cos') || e.affectsConfiguration('metaharness.defaultAgent')) panels.refreshCos();
       workspaceHub.refresh();
     }),
   );
@@ -219,7 +224,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
     if (agentInfo) withSignIn();
   };
   sup.on('event', (runId: string, ev: HarnessEvent) => noteSignIn(sup.get(runId)?.agent, ev));
-  sup.on('cos-event', (ev: HarnessEvent) => noteSignIn((cfg().get<string>('cos.agent') || 'claude') as AgentKind, ev));
+  sup.on('cos-event', (ev: HarnessEvent) => noteSignIn(cosAgent(), ev));
 
 
   // Workspace and Reminders state, shared by the side-bar sections and every Meta-Harness tab.
@@ -245,6 +250,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   });
   /** When the Add Project command last asked the panes to open their inline form. */
   let addProjectAsk: number | undefined;
+  /** When the Settings command last asked the Workspace to show Settings. */
+  let settingsAsk: number | undefined;
   const workspaceHub = new StateHub<WorkspaceRequest>(
     () => ({
       projects: orderProjects(
@@ -273,6 +280,15 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       canTakeOver: false,
       cos: { status: cosStatus, dispatched: sup.runs().filter((r) => r.source === 'chat' && r.status !== 'done' && r.status !== 'cancelled').length },
       addProjectAsk,
+      settingsAsk,
+      settings: {
+        ...(({ theme, size, cosName }) => ({ theme, size, cosName }))(appearance()),
+        cosAgent: (cfg().get<string>('cos.agent') ?? '') as AgentKind | '',
+        cosModel: cfg().get<string>('cos.model') ?? '',
+        resolved: { cosAgent: cosAgent(), cosModel: cfg().get<string>('cos.model') || cheapestModel(cosAgent()) },
+        speakReplies: cfg().get<boolean>('voice.speakReplies') ?? false,
+        voice: cfg().get<string>('voice.voice') ?? '',
+      },
     }),
     (r, from) => handleWorkspace(r, from),
   );
@@ -567,6 +583,24 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         return;
       case 'takeOver':
         return vscode.commands.executeCommand('workbench.action.reloadWindow');
+      case 'setSetting': {
+        const allowed: Record<SettingKey, (v: unknown) => boolean> = {
+          theme: (v) => ['neutral', 'blue', 'green', 'night'].includes(String(v)),
+          size: (v) => ['small', 'medium', 'large'].includes(String(v)),
+          'cos.name': (v) => typeof v === 'string' && v.trim().length <= 40,
+          'cos.agent': (v) => v === '' || AGENT_KINDS.includes(v as AgentKind),
+          'cos.model': (v) => typeof v === 'string' && v.length <= 80,
+          'voice.speakReplies': (v) => typeof v === 'boolean',
+          'voice.voice': (v) => typeof v === 'string' && v.length <= 120,
+        };
+        if (!allowed[r.key]?.(r.value)) throw new Error(`Not a valid value for ${r.key}.`);
+        await cfg().update(r.key, typeof r.value === 'string' ? r.value.trim() : r.value, vscode.ConfigurationTarget.Global);
+        return;
+      }
+      case 'openSettings':
+        settingsAsk = Date.now();
+        workspaceHub.refresh();
+        return;
     }
   };
 
@@ -737,6 +771,11 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   reg('metaharness.open', () => tabs.open());
   reg('metaharness.openNewTab', () => tabs.create());
   reg('metaharness.openSidebar', () => vscode.commands.executeCommand(`${WorkspaceView.id}.focus`));
+  reg('metaharness.openSettings', async () => {
+    await vscode.commands.executeCommand(`${WorkspaceView.id}.focus`);
+    settingsAsk = Date.now();
+    workspaceHub.refresh();
+  });
   reg('metaharness.checkForUpdates', async () => {
     const pkg = ctx.extension.packageJSON as { version: string; repository?: unknown };
     const slug = repoSlug(pkg.repository);

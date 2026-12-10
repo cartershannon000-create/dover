@@ -11,7 +11,7 @@ import { historyRun, resultPacketOf } from '../core/history';
 import { repoPaths } from '../core/paths';
 import { projectOverview, type ProjectOverview } from '../core/projectInfo';
 import type { Port } from './hub';
-import { html, KNOWN_MODELS } from './workspaceView';
+import { cheapestModel, html, KNOWN_MODELS } from './workspaceView';
 
 /** Run commands the chat header can trigger; each is a `metaharness.<name>` command taking the run id. */
 export type RunCommand =
@@ -46,6 +46,8 @@ export type FromWebview =
   | { type: 'pickFiles' }
   /** The Chief of Staff's model ('' = its CLI's default). */
   | { type: 'cosModel'; model: string }
+  /** Voice mode on or off: read the Chief of Staff's replies aloud (voice.speakReplies, D32). */
+  | { type: 'speak'; on: boolean }
   | { type: 'command'; command: RunCommand }
   /** Docked chat only: show another run, or pop the current one out into an editor tab. */
   | { type: 'select'; runId: string }
@@ -79,7 +81,7 @@ export type ToWebview =
   | { type: 'run'; run: RunRecord }
   | { type: 'error'; message: string }
   /** The Chief of Staff: its whole conversation today, and the runs it has dispatched. */
-  | { type: 'cos'; state: CosState; agentLabel: string; runs: CosRun[]; readOnly: boolean; model?: string; models?: ModelChoice[] }
+  | { type: 'cos'; state: CosState; agentLabel: string; runs: CosRun[]; readOnly: boolean; model?: string; models?: ModelChoice[]; /** What '' resolves to: the agent's cheapest model (D32). */ autoModel?: string }
   | { type: 'cosEvent'; ev: HarnessEvent }
   | { type: 'cosState'; state: Omit<CosState, 'events'> }
   | { type: 'cosRuns'; runs: CosRun[] };
@@ -265,12 +267,17 @@ export class ChatPanels implements vscode.WebviewViewProvider {
     for (const s of this.surfaces) if (s.cos) s.port.post(msg);
   }
 
+  /** Settings changed (the Chief of Staff's agent or model): redraw every page showing it. */
+  refreshCos(): void {
+    for (const surface of this.surfaces) if (surface.cos) void this.pushCos(surface);
+  }
+
   private async pushCos(surface: Surface): Promise<void> {
     try {
       const state = await this.sup.cos('state');
       const label = this.adapters[state.agent]?.label ?? state.agent;
       if (surface.cos)
-        surface.port.post({ type: 'cos', state, agentLabel: label, runs: this.cosRuns(), readOnly: !this.sup.connected, model: this.cosModel?.get() ?? '', models: KNOWN_MODELS[state.agent] ?? [] } satisfies ToWebview);
+        surface.port.post({ type: 'cos', state, agentLabel: label, runs: this.cosRuns(), readOnly: !this.sup.connected, model: this.cosModel?.get() ?? '', models: KNOWN_MODELS[state.agent] ?? [], autoModel: cheapestModel(state.agent) } satisfies ToWebview);
       if (this.sidebar?.surface === surface) this.sidebar.view.description = 'Chief of Staff';
     } catch (err) {
       surface.port.post({ type: 'error', message: (err as Error).message } satisfies ToWebview);
@@ -372,6 +379,9 @@ export class ChatPanels implements vscode.WebviewViewProvider {
         case 'cosModel':
           await this.cosModel?.set(msg.model);
           return this.pushCos(surface);
+        case 'speak':
+          await vscode.workspace.getConfiguration('metaharness').update('voice.speakReplies', msg.on, vscode.ConfigurationTarget.Global);
+          return;
         default:
           if (surface.cos && msg.type === 'send') {
             if (msg.text.trim()) await this.sup.cos('send', msg.text.trim());

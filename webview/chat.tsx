@@ -10,6 +10,8 @@ import { Markdown } from './markdown';
 import { Conversation, harnessTool, toBlocks, type ToolCall, type ToolResult } from './turns';
 import { Dropdown, type DropGroup } from './menu';
 import { Composer, type Command } from './composer';
+import { useCosName } from './appearance';
+import { dictationHint, useSpeakReplies } from './voice';
 
 const ch = channel<ToWebview, FromWebview>('chat');
 const openLink = (href: string) => ch.post({ type: 'openLink', href });
@@ -62,7 +64,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
   useEffect(() => {
     const off = ch.listen((m) => {
       if (m.type === 'cos') {
-        setCos({ state: m.state, agentLabel: m.agentLabel, runs: m.runs, readOnly: m.readOnly, model: m.model ?? '', models: m.models ?? [] });
+        setCos({ state: m.state, agentLabel: m.agentLabel, runs: m.runs, readOnly: m.readOnly, model: m.model ?? '', models: m.models ?? [], autoModel: m.autoModel ?? '' });
         setProject(undefined);
         setRun(undefined);
         setEmpty(false);
@@ -248,10 +250,11 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
 
 /** Docked only: switch what the Chat shows: a task, or a project's overview (`p:<id>`). */
 function Picker({ choices, projects, current, currentProject, currentCos }: { choices: RunChoice[]; projects: Projects; current?: RunRecord; currentProject?: string; currentCos?: boolean }) {
+  const cosName = useCosName();
   const list = current && !choices.some((c) => c.runId === current.runId) ? [{ runId: current.runId, label: current.title, status: current.status }, ...choices] : choices;
-  const title = currentCos ? 'Chief of Staff' : currentProject ? (projects.find((p) => p.id === currentProject)?.name ?? 'Project') : (current?.title ?? 'Choose a task or project…');
+  const title = currentCos ? cosName : currentProject ? (projects.find((p) => p.id === currentProject)?.name ?? 'Project') : (current?.title ?? 'Choose a task or project…');
   const groups: DropGroup[] = [
-    { key: 'cos', items: [{ key: 'cos', label: 'Chief of Staff', icon: <CosMark />, selected: !!currentCos, onSelect: () => ch.post({ type: 'showCos' }) }] },
+    { key: 'cos', items: [{ key: 'cos', label: cosName, icon: <CosMark />, selected: !!currentCos, onSelect: () => ch.post({ type: 'showCos' }) }] },
   ];
   if (list.length)
     groups.push({
@@ -369,6 +372,8 @@ interface CosModel {
   model: string;
   models: ModelChoice[];
   readOnly: boolean;
+  /** What model '' resolves to: the agent's cheapest (D32). */
+  autoModel: string;
 }
 
 /** Tool names as the CLI reports them: "mcp__metaharness__dispatch" (Claude), "metaharness.dispatch" (Codex). */
@@ -385,6 +390,7 @@ function parseJson(text?: string): Record<string, any> | undefined {
 /** The Chief of Staff's conversation: what you asked, what it planned and started (as live cards), what it said. */
 function CosView({ model, docked, choices, projects }: { model: CosModel; docked: boolean; choices: RunChoice[]; projects: Projects }) {
   const { state, agentLabel, runs, readOnly } = model;
+  const cosName = useCosName();
   const cosAction = (action: 'interrupt' | 'newSession') => ch.post({ type: 'cosAction', action });
   const [draft, setDraft] = useState('');
   const scroller = useRef<HTMLElement>(null);
@@ -396,8 +402,8 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [state.events.length, running]);
   const commands: Command[] = [
-    ...(running ? [{ key: 'stop', label: '/stop', hint: 'Stop answering', group: 'Chief of Staff', run: () => cosAction('interrupt') }] : []),
-    ...(!running && state.events.length ? [{ key: 'new', label: '/new', hint: "Start a fresh conversation; today's stays in the history", group: 'Chief of Staff', run: () => cosAction('newSession') }] : []),
+    ...(running ? [{ key: 'stop', label: '/stop', hint: 'Stop answering', group: cosName, run: () => cosAction('interrupt') }] : []),
+    ...(!running && state.events.length ? [{ key: 'new', label: '/new', hint: "Start a fresh conversation; today's stays in the history", group: cosName, run: () => cosAction('newSession') }] : []),
     ...(running ? [] : agentCommands(state.events, agentLabel)),
   ];
   const send = (text: string) => {
@@ -419,6 +425,12 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
       }),
     [state.events, running, byRun],
   );
+  const lastAnswer = useMemo(() => {
+    const from = blocks.map((b) => b.kind).lastIndexOf('user');
+    const texts = blocks.slice(from + 1).flatMap((b) => (b.kind === 'answer' ? [b.text] : []));
+    return texts.length ? texts.join('\n\n') : undefined;
+  }, [blocks]);
+  const voice = useSpeakReplies(lastAnswer, running);
 
   return (
     <div className="chat cos">
@@ -428,7 +440,7 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
             <Picker choices={choices} projects={projects} currentCos />
           ) : (
             <div className="title" title={`${agentLabel} · today's conversation · everything ${agentLabel} can do, plus your projects and Meta-Harness`}>
-              <CosMark /> Chief of Staff
+              <CosMark /> {cosName}
             </div>
           )}
           <span className="status">
@@ -460,7 +472,7 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
         <div className="thread">
           {state.events.length === 0 && (
             <div className="cos-intro">
-              <p>Tell the Chief of Staff what you need across your projects. It reads each project's notes and open work, writes a task brief for each piece, and starts the agents. Each one shows up here as a card you can open.</p>
+              <p>Tell {cosName} what you need across your projects. It reads each project's notes and open work, writes a task brief for each piece, and starts the agents. Each one shows up here as a card you can open.</p>
               <p className="muted">For example: "Fix the token refresh race in api-core, and add dark-mode tokens to billing-web once that's merged."</p>
             </div>
           )}
@@ -476,11 +488,17 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
         busy={running}
         onStop={() => cosAction('interrupt')}
         disabled={readOnly}
-        placeholder={running ? 'The Chief of Staff is answering…' : 'Give me a task to work on…'}
+        placeholder={running ? `${cosName} is answering…` : voice.on ? dictationHint() : 'Give me a task to work on…'}
         commands={readOnly ? [] : commands}
         onAddFiles={addFiles}
         listenPicked={listenPicked}
-        model={{ value: model.model, models: model.models, onChange: (m) => ch.post({ type: 'cosModel', model: m }) }}
+        model={{
+          value: model.model,
+          models: model.models,
+          defaultLabel: model.autoModel ? `Auto · ${model.models.find((m) => m.id === model.autoModel)?.label ?? model.autoModel}` : undefined,
+          onChange: (m) => ch.post({ type: 'cosModel', model: m }),
+        }}
+        voice={{ ...voice, toggle: () => ch.post({ type: 'speak', on: !voice.on }) }}
       />
     </div>
   );

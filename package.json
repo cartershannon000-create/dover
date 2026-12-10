@@ -75,6 +75,12 @@
         "category": "Meta-Harness"
       },
       {
+        "command": "metaharness.openSettings",
+        "title": "Settings",
+        "category": "Meta-Harness",
+        "icon": "$(gear)"
+      },
+      {
         "command": "metaharness.addProject",
         "title": "Add Project",
         "category": "Meta-Harness",
@@ -242,18 +248,68 @@
         "metaharness.cos.agent": {
           "type": "string",
           "enum": [
+            "",
             "claude",
             "codex",
             "cursor",
             "copilot"
           ],
-          "default": "claude",
-          "description": "CLI that runs the Chief of Staff (D11)."
+          "enumItemLabels": [
+            "Your main agent",
+            "Claude Code",
+            "Codex",
+            "Cursor",
+            "Copilot"
+          ],
+          "default": "",
+          "description": "CLI that runs the Chief of Staff (D11). Empty: your main agent."
         },
         "metaharness.cos.model": {
           "type": "string",
           "default": "",
-          "description": "Model for the Chief of Staff. Empty: the CLI's default."
+          "description": "Model for the Chief of Staff. Empty: the cheapest model of its agent (Haiku for Claude Code), or the CLI's default when none is known (D32)."
+        },
+        "metaharness.cos.name": {
+          "type": "string",
+          "default": "Chief of Staff",
+          "description": "What the Chief of Staff is called in Meta-Harness and in its own instructions."
+        },
+        "metaharness.theme": {
+          "type": "string",
+          "enum": [
+            "neutral",
+            "blue",
+            "green",
+            "night"
+          ],
+          "enumItemLabels": [
+            "Neutral glass",
+            "Blue glass",
+            "Green glass",
+            "Night"
+          ],
+          "default": "neutral",
+          "description": "Meta-Harness colour scheme (D32)."
+        },
+        "metaharness.size": {
+          "type": "string",
+          "enum": [
+            "small",
+            "medium",
+            "large"
+          ],
+          "default": "small",
+          "description": "How large Meta-Harness draws its panes."
+        },
+        "metaharness.voice.speakReplies": {
+          "type": "boolean",
+          "default": false,
+          "description": "Read the Chief of Staff's replies aloud with your system's voice (voice chat)."
+        },
+        "metaharness.voice.voice": {
+          "type": "string",
+          "default": "",
+          "description": "System voice for spoken replies (empty: the default voice)."
         },
         "metaharness.summarizer.agent": {
           "type": "string",

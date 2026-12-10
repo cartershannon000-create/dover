@@ -36,7 +36,7 @@ interface CosFile {
 export interface CosDeps {
   paths: HarnessPaths;
   adapters: Record<AgentKind, AgentAdapter>;
-  settings: () => { agent: AgentKind; model?: string };
+  settings: () => { agent: AgentKind; model?: string; /** What the user calls it (D32). */ name?: string };
   /** MCP config file for --mcp-config (Claude). */
   mcpConfigFile: () => string | undefined;
   /** stdio bridge for CLIs that need a command (Codex). */
@@ -154,7 +154,7 @@ export class ChiefOfStaff extends EventEmitter {
     const msg = text.trim();
     if (!msg) return;
     if (this.status === 'running') throw new Error('The Chief of Staff is still answering. Wait, or stop it first.');
-    const { agent, model } = this.deps.settings();
+    const { agent, model, name } = this.deps.settings();
     const adapter = this.deps.adapters[agent];
     if (!adapter?.capabilities.verified) throw new Error(`${adapter?.label ?? agent} can't be the Chief of Staff yet: its adapter isn't verified.`);
     const mcpConfigFile = this.deps.mcpConfigFile();
@@ -169,7 +169,8 @@ export class ChiefOfStaff extends EventEmitter {
       writeJsonAtomic(this.stateFile, f);
     }
     const first = !f.sessionId;
-    const prompt = first ? this.primer() + msg : msg;
+    const called = name && name !== 'Chief of Staff' ? `(In Meta-Harness the user calls you "${name}"; answer to that name.)\n\n` : '';
+    const prompt = first ? this.primer() + called + msg : msg;
     this.record({ t: 'text', role: 'user', text: msg });
     this.error = undefined;
     this.setStatus('running');

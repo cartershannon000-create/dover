@@ -52,7 +52,7 @@ try {
     fs.writeFileSync(
       page,
       `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>` +
-        `<body data-surface="${s.surface}"><div class="field" aria-hidden="true"></div><div id="root"></div>` +
+        `<body data-surface="${s.surface}" data-theme="${s.theme ?? 'neutral'}" data-size="${s.size ?? 'small'}" data-cos-name="${s.cosName ?? 'Chief of Staff'}" data-speak="${s.speak ? '1' : ''}"><div class="field" aria-hidden="true"></div><div id="root"></div>` +
         `<script>window.__SCENARIO=${JSON.stringify(s.name)}</script><script src="mock.js"></script><script src="${dist}/${BUNDLE[s.page]}"></script></body></html>`,
     );
     // Headless Chrome won't make a window narrower than ~500 px, so the page goes in an iframe

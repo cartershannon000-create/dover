@@ -10,6 +10,32 @@ export const APP = SURFACE === 'app';
 
 export type ChannelName = 'workspace' | 'chat' | 'reminders' | 'app';
 
+// Appearance (D32): theme, size, what the Chief of Staff is called and how it speaks. The page starts with them
+// on <body> (data-theme, data-size, data-cos-name) and the extension broadcasts changes to every
+// page as { mhAppearance }, on no channel.
+export interface Appearance {
+  theme: string;
+  size: string;
+  cosName: string;
+  speak: boolean;
+  voice: string;
+}
+const appearanceListeners = new Set<(a: Appearance) => void>();
+export function appearance(): Appearance {
+  const d = document.body.dataset;
+  return { theme: d.theme ?? 'neutral', size: d.size ?? 'medium', cosName: d.cosName || 'Chief of Staff', speak: d.speak === '1', voice: d.voice ?? '' };
+}
+window.addEventListener('message', (e: MessageEvent) => {
+  const a = (e.data as { mhAppearance?: Appearance } | undefined)?.mhAppearance;
+  if (!a) return;
+  Object.assign(document.body.dataset, { theme: a.theme, size: a.size, cosName: a.cosName, speak: a.speak ? '1' : '', voice: a.voice });
+  for (const fn of appearanceListeners) fn(a);
+});
+export function onAppearance(fn: (a: Appearance) => void): () => void {
+  appearanceListeners.add(fn);
+  return () => appearanceListeners.delete(fn);
+}
+
 export interface Channel<In, Out> {
   post(msg: Out): void;
   listen(fn: (msg: In) => void): () => void;

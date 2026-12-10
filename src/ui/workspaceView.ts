@@ -25,16 +25,36 @@ export interface AgentInfo {
 }
 
 /** Models the task form offers per agent (CLI aliases); "Other…" takes any name. */
-export const KNOWN_MODELS: Record<AgentKind, { id: string; label: string }[]> = {
+export const KNOWN_MODELS: Record<AgentKind, { id: string; label: string; cheapest?: boolean }[]> = {
   claude: [
     { id: 'opus', label: 'Opus' },
     { id: 'sonnet', label: 'Sonnet' },
-    { id: 'haiku', label: 'Haiku' },
+    { id: 'haiku', label: 'Haiku', cheapest: true },
   ],
   codex: [],
   cursor: [],
   copilot: [],
 };
+
+/** The agent's cheapest known model ('' when none is known: the CLI's default). */
+export const cheapestModel = (agent: AgentKind): string => KNOWN_MODELS[agent].find((m) => m.cheapest)?.id ?? '';
+
+/** What the Settings view shows (D32). Values as stored; '' = the default described beside it. */
+export interface SettingsView {
+  theme: Appearance['theme'];
+  size: Appearance['size'];
+  cosName: string;
+  /** '' = your main agent. */
+  cosAgent: AgentKind | '';
+  /** '' = the cheapest model of the Chief of Staff's agent. */
+  cosModel: string;
+  /** What the defaults resolve to now. */
+  resolved: { cosAgent: AgentKind; cosModel: string };
+  speakReplies: boolean;
+  voice: string;
+}
+
+export type SettingKey = 'theme' | 'size' | 'cos.name' | 'cos.agent' | 'cos.model' | 'voice.speakReplies' | 'voice.voice';
 
 export interface WorkspaceSnapshot {
   /** Ordered: being worked on, then waiting on you, then the rest (projectOrder.ts). */
@@ -55,6 +75,9 @@ export interface WorkspaceSnapshot {
   cos?: { status: 'idle' | 'running'; dispatched: number };
   /** Set (to Date.now()) when the Add Project command asks the panes to open their inline form. */
   addProjectAsk?: number;
+  settings?: SettingsView;
+  /** Set (to Date.now()) when the Settings command asks the Workspace to show Settings. */
+  settingsAsk?: number;
 }
 
 export type WorkspaceRequest =
@@ -75,7 +98,9 @@ export type WorkspaceRequest =
   | { action: 'refreshAgents' }
   /** Make this your main agent, and optionally set its default model. */
   | { action: 'setDefaultAgent'; agent: AgentKind; model?: string }
-  | { action: 'takeOver' };
+  | { action: 'takeOver' }
+  | { action: 'setSetting'; key: SettingKey; value: string | boolean }
+  | { action: 'openSettings' };
 
 export type ToWorkspace = { type: 'state'; state: WorkspaceSnapshot } | { type: 'res'; id: number; ok: boolean; value?: unknown; error?: string };
 
@@ -115,8 +140,46 @@ export class WorkspaceView implements vscode.WebviewViewProvider {
   }
 }
 
+/** Theme, size, the Chief of Staff's name and voice, from settings (D32). */
+export interface Appearance {
+  theme: 'neutral' | 'blue' | 'green' | 'night';
+  size: 'small' | 'medium' | 'large';
+  cosName: string;
+  /** Read the Chief of Staff's replies aloud (voice.speakReplies). */
+  speak: boolean;
+  /** The system voice to read them with ('' = default). */
+  voice: string;
+}
+export function appearance(): Appearance {
+  const c = vscode.workspace.getConfiguration('metaharness');
+  return {
+    theme: (c.get<string>('theme') || 'neutral') as Appearance['theme'],
+    size: (c.get<string>('size') || 'small') as Appearance['size'],
+    cosName: c.get<string>('cos.name')?.trim() || 'Chief of Staff',
+    speak: !!c.get<boolean>('voice.speakReplies'),
+    voice: c.get<string>('voice.voice') ?? '',
+  };
+}
+
+/** Every page drawn with html(), so a settings change can reach them all at once. */
+const pages = new Set<vscode.Webview>();
+export function broadcastAppearance(): void {
+  const mhAppearance = appearance();
+  for (const w of pages) {
+    try {
+      w.postMessage({ mhAppearance }).then(undefined, () => pages.delete(w));
+    } catch {
+      pages.delete(w); // disposed
+    }
+  }
+}
+
+const attr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
 export function html(webview: vscode.Webview, script: vscode.Uri, surface = 'view'): string {
   const nonce = randomBytes(16).toString('base64');
+  pages.add(webview);
+  const a = appearance();
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -124,7 +187,7 @@ export function html(webview: vscode.Webview, script: vscode.Uri, surface = 'vie
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 </head>
-<body data-surface="${surface}">
+<body data-surface="${surface}" data-theme="${a.theme}" data-size="${a.size}" data-cos-name="${attr(a.cosName)}" data-speak="${a.speak ? '1' : ''}" data-voice="${attr(a.voice)}">
 <div class="field" aria-hidden="true"></div>
 <div id="root"></div>
 <script nonce="${nonce}" src="${webview.asWebviewUri(script.with({ query: `v=${Date.now()}` }))}"></script>
