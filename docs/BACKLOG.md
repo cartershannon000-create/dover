@@ -296,7 +296,7 @@ The owner's wish list after using the D27 look. Suggested order: WP-20 → WP-21
 - Chat headers are a slim flat bar with a hairline, not a floating card, so replies no longer scroll "behind the box".
 - The Chief of Staff header is one line: mark, name, status, Stop/New.
 - The docked chat's task picker is a `Dropdown`, not a native select.
-- Tool calls are Claude Code-style rows: a status dot, the tool and its argument, and the first line of output under ⎿ (click for the full input and output).
+- ~~Tool calls are Claude Code-style rows~~ Replaced by D29, at the owner's request: each turn's work (tool calls, narration between them, the model's reasoning) folds into one collapsible "Worked for 42s · 6 steps" line that opens as a timeline. Steps are in plain words, and the answer under it is set a size up, Claude-style (`webview/turns.tsx`).
 
 Tests: `test/markdown.test.tsx`. Previews: `sidebar-chat-markdown`, `panel-chat-markdown`.
 

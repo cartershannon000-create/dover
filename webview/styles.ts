@@ -1,5 +1,6 @@
 import { scope } from './bridge';
 import { MD_CSS } from './markdown';
+import { TURNS_CSS, TURNS_MOTION } from './turns';
 
 // Chat: one conversation with one agent, in the shared glass language (glass.ts). The pane
 // scrolls on its own (header and composer stay put), so it works as a whole page, a side-bar
@@ -29,35 +30,21 @@ header .notice { margin-top: 8px; cursor: pointer; }
 main { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 24px 16px; }
 .thread { max-width: 780px; margin: 0 auto; }
 .msg { margin: 16px 0; line-height: 1.6; word-wrap: break-word; }
-.msg.assistant { padding: 0 2px; }
-.msg.user { white-space: pre-wrap; margin-left: auto; max-width: 78%; width: fit-content; padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: #fff; box-shadow: var(--chip-shadow); }
+.msg.user { white-space: pre-wrap; margin: 22px 0 6px auto; max-width: 78%; width: fit-content; padding: 10px 16px; border-radius: 18px; background: #fff; line-height: 1.55; }
+/* The answer, set the way Claude sets one: a size up, airy lines, room between blocks. */
+.msg.assistant { padding: 0 2px; margin: 10px 0 22px; }
+.msg.assistant .md { font-size: 14.5px; line-height: 1.7; }
+.msg.assistant .md p { margin: 0 0 14px; }
+.msg.assistant .md ul, .msg.assistant .md ol { margin: 0 0 14px; }
+.msg.assistant .md li { margin: 5px 0; }
+.msg.assistant .md h1 { font-size: 19px; margin: 26px 0 10px; }
+.msg.assistant .md h2 { font-size: 16.5px; margin: 24px 0 8px; }
+.msg.assistant .md h3 { font-size: 15px; margin: 20px 0 6px; }
+.msg.assistant .md .md-code, .msg.assistant .md table { margin-bottom: 14px; }
 .msg.system { text-align: center; color: var(--lichen); font-size: 12px; margin: 16px 0; }
 .msg.error { padding: 10px 14px; border-radius: 12px; color: #8a3b27; background: rgba(180, 85, 61, 0.08); border: 1px solid rgba(180, 85, 61, 0.22); }
-.tool pre { font-family: var(--mono); font-size: 12px; background: var(--paper-hi); border: 1px solid var(--line); padding: 10px 12px; border-radius: 10px; overflow-x: auto; white-space: pre; }
 code { font-family: var(--mono); font-size: 0.88em; background: rgba(var(--ink-rgb), 0.055); padding: 1px 5px; border-radius: 5px; }
 
-/* Tool calls, Claude Code style: a dot, the tool, its argument; the first line of output under an elbow. */
-.tool { margin: 2px 0; border-radius: 8px; font-size: 12.5px; }
-.tool + .msg, .msg + .tool { margin-top: 12px; }
-.tool summary { cursor: pointer; display: block; padding: 2px 6px; border-radius: 8px; color: var(--lichen); list-style: none; min-width: 0; }
-.tool-line { display: flex; gap: 8px; align-items: center; min-width: 0; }
-.tool summary::-webkit-details-marker { display: none; }
-.tool summary:hover { background: rgba(0, 0, 0, 0.04); }
-.tdot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--faint); }
-.tool.ok .tdot { background: var(--live); }
-.tool.fail .tdot { background: var(--fault); }
-.tool.pending .tdot { background: var(--waiting); animation: breathe 2s ease-out infinite; }
-.tool .name { color: var(--moss); font-weight: 500; flex: none; }
-.tool .hint { font-family: var(--mono); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.tool-out { display: flex; gap: 6px; padding: 1px 0 1px 15px; color: var(--faint); font-family: var(--mono); font-size: 11px; min-width: 0; }
-.tool-out .elbow { flex: none; }
-.tool-first { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.tool-more { flex: none; }
-.tool-body { padding: 4px 6px 6px 21px; }
-.tool-body pre { margin: 4px 0 0; }
-.tool .output { max-height: 320px; overflow: auto; }
-.usage { color: var(--lichen); font-size: 11px; text-align: right; margin: 2px 0 14px; font-family: var(--mono); }
-.working { display: flex; align-items: center; gap: 8px; color: var(--live); font-weight: 500; font-size: 12px; margin: 14px 0; }
 .debugline { color: var(--lichen); font-family: var(--mono); font-size: 11px; margin: 2px 0; white-space: pre-wrap; }
 
 footer.glass { flex: none; margin: 0 auto 12px; width: calc(100% - 24px); max-width: 860px; display: flex; flex-direction: column; gap: 4px; padding: 10px 10px 10px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.72)); border-radius: 20px; }
@@ -106,12 +93,6 @@ footer button:not(.send) { padding: 7px 18px; }
 .danger-btn { background: var(--fault); border-color: var(--fault); color: #fff; }
 .cos-intro { margin: 8px 4px; font-size: 13px; line-height: 1.55; }
 .cos-intro p { margin: 0 0 8px; }
-.cos-step { font-size: 12.5px; color: var(--lichen); margin: 2px 0; padding: 2px 4px; }
-.cos-step summary { cursor: pointer; list-style: none; }
-.cos-step summary::-webkit-details-marker { display: none; }
-.cos-step .icon { display: inline-block; width: 14px; color: var(--live); }
-.cos-step pre { font-size: 11.5px; max-height: 220px; overflow: auto; }
-.cos-step.warn { color: var(--waiting); }
 .dispatch { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; margin: 6px 0; border-radius: 14px; font-weight: 400; background: #fff; border: none; box-shadow: var(--chip-shadow); }
 .dispatch:hover { background: var(--pane-strong); }
 .dispatch-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
@@ -131,7 +112,7 @@ const NARROW = `
   .chat .actions button { padding: 3px 10px; font-size: 12px; }
   .chat main { padding: 4px 12px 10px; }
   .chat .msg { margin: 12px 0; }
-  .chat .md { font-size: 13px; }
+  .chat .md, .chat .msg.assistant .md { font-size: 13.5px; }
   .chat .msg.user { max-width: 90%; }
   .chat footer.glass { margin: 0 8px 8px; width: auto; padding: 8px; gap: 2px; border-radius: 16px; }
   .chat footer textarea { min-height: 42px; padding: 4px 6px; }
@@ -140,4 +121,4 @@ const NARROW = `
 }
 `;
 
-export const CHAT_CSS = scope(CSS + MD_CSS, '.chat') + NARROW;
+export const CHAT_CSS = scope(CSS + MD_CSS + TURNS_CSS, '.chat') + TURNS_MOTION + NARROW;

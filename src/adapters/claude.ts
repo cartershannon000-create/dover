@@ -31,6 +31,7 @@ export class ClaudeParser implements LineParser {
         const out: HarnessEventBody[] = [];
         for (const c of o.message?.content ?? []) {
           if (c.type === 'text' && c.text) out.push({ t: 'text', role: 'assistant', text: c.text });
+          else if (c.type === 'thinking' && typeof c.thinking === 'string' && c.thinking.trim()) out.push({ t: 'thinking', text: c.thinking });
           else if (c.type === 'tool_use') out.push({ t: 'tool_call', id: c.id, name: c.name, input: c.input });
         }
         return out;

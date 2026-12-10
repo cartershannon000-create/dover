@@ -94,6 +94,8 @@ export interface RunRecord {
 export type HarnessEventBody =
   | { t: 'session'; sessionId: string; model?: string }
   | { t: 'text'; role: 'user' | 'assistant' | 'system'; text: string }
+  /** The model's visible reasoning (Claude thinking blocks, Codex reasoning items), shown folded. */
+  | { t: 'thinking'; text: string }
   | { t: 'tool_call'; id: string; name: string; input: unknown }
   | { t: 'tool_result'; id: string; ok: boolean; output?: string }
   | { t: 'approval_request'; id: string; tool: string; detail: string }

@@ -100,7 +100,12 @@ const ev = (body: HarnessEventBody): HarnessEvent => ({ ...body, ts: iso(-10 * M
 const EVENTS: HarnessEvent[] = [
   ev({ t: 'session', sessionId: 's-a', model: 'claude-opus-5-5' }),
   ev({ t: 'text', role: 'user', text: 'The refresh token is sometimes used twice when two requests expire at once. Make refresh single-flight and add a test.' }),
+  ev({ t: 'thinking', text: 'Two requests expiring together both see a stale token and both call refresh. The fix is probably to share one in-flight promise. First find every caller of refreshToken() and see whether the client retries on 401 by itself.' }),
   ev({ t: 'text', role: 'assistant', text: "I'll look at how `refreshToken()` is called from the HTTP client first." }),
+  ev({ t: 'tool_call', id: 't0', name: 'Glob', input: { pattern: 'src/**/*.ts' } }),
+  ev({ t: 'tool_result', id: 't0', ok: true, output: 'src/http/client.ts\nsrc/auth/session.ts\nsrc/auth/tokens.ts\nsrc/index.ts' }),
+  ev({ t: 'tool_call', id: 't0b', name: 'Read', input: { file_path: 'src/auth/session.ts' } }),
+  ev({ t: 'tool_result', id: 't0b', ok: true, output: 'export class AuthSession {\n  ...\n}' }),
   ev({ t: 'tool_call', id: 't1', name: 'Grep', input: { pattern: 'refreshToken\\(' } }),
   ev({ t: 'tool_result', id: 't1', ok: true, output: 'src/http/client.ts:42\nsrc/auth/session.ts:88' }),
   ev({ t: 'tool_call', id: 't2', name: 'Edit', input: { file_path: 'src/auth/session.ts' } }),
@@ -187,7 +192,7 @@ const approvalBashChat: ToWebview[] = [
   choices,
   { type: 'init', run: { ...API_RUNS[0], status: 'awaiting_approval', pendingApproval: { id: 'ap2', tool: 'Bash', at: iso(-1 * MIN), input: { command: 'npm test -- auth', description: 'Run the auth tests' } } }, events: EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false },
 ];
-const finishedChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[3], events: EVENTS.slice(0, 8), projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false, hasResult: true }];
+const finishedChat: ToWebview[] = [choices, { type: 'init', run: API_RUNS[3], events: EVENTS.slice(0, 13), projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false, hasResult: true }];
 
 const cosEv = (seq: number, body: HarnessEventBody): HarnessEvent => ({ ...body, seq, ts: iso(-20 * MIN + seq * 15_000) }) as HarnessEvent;
 const COS: ToWebview = {
@@ -289,6 +294,8 @@ export const SCENARIOS: Scenario[] = [
   { name: 'sidebar-chat', page: 'chat', surface: 'docked', width: 340, height: 900, chat: runChat },
   { name: 'sidebar-chat-markdown', page: 'chat', surface: 'docked', width: 340, height: 1500, chat: richChat },
   { name: 'panel-chat-markdown', page: 'chat', surface: 'panel', width: 900, height: 1300, chat: richChat },
+  { name: 'panel-chat-work-open', page: 'chat', surface: 'panel', width: 900, height: 1000, chat: richChat, click: ['.work-head'] },
+  { name: 'sidebar-cos-work-open', page: 'chat', surface: 'docked', width: 340, height: 900, chat: [choices, COS], click: ['.work-head'] },
   { name: 'sidebar-chat-approval', page: 'chat', surface: 'docked', width: 340, height: 900, chat: approvalChat },
   { name: 'sidebar-chat-approval-bash', page: 'chat', surface: 'docked', width: 340, height: 900, chat: approvalBashChat },
   { name: 'sidebar-chat-finished', page: 'chat', surface: 'docked', width: 340, height: 900, chat: finishedChat },

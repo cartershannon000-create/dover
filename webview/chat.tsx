@@ -7,6 +7,7 @@ import type { HarnessEvent, RunRecord, RunStatus } from '../src/core/types';
 import { channel } from './bridge';
 import { STATUS_LOOK, OUTCOME_WORD } from './glass';
 import { Markdown } from './markdown';
+import { Conversation, harnessTool, toBlocks, type ToolCall, type ToolResult } from './turns';
 import { Dropdown, type DropGroup } from './menu';
 
 const ch = channel<ToWebview, FromWebview>('chat');
@@ -24,8 +25,6 @@ type Projects = { id: string; name: string }[];
 const CAN_SEND: RunStatus[] = ['idle', 'interrupted', 'stalled', 'failed', 'review', 'pr_open'];
 const ACTIVE: RunStatus[] = ['starting', 'running', 'awaiting_approval'];
 
-type ToolCall = Extract<HarnessEvent, { t: 'tool_call' }>;
-type ToolResult = Extract<HarnessEvent, { t: 'tool_result' }>;
 
 /**
  * One conversation with one agent, or (docked) a project's overview. `docked` (side bar or
@@ -114,11 +113,11 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
     if (el) stick.current = el.scrollTop + el.clientHeight >= el.scrollHeight - 80;
   };
 
-  const results = useMemo(() => {
-    const m = new Map<string, ToolResult>();
-    for (const e of events) if (e.t === 'tool_result') m.set(e.id, e);
-    return m;
-  }, [events]);
+  const runStatus = run?.status;
+  const blocks = useMemo(
+    () => toBlocks(events, { live: !!runStatus && ACTIVE.includes(runStatus), waiting: runStatus === 'awaiting_approval', debug: showDebug }),
+    [events, runStatus, showDebug],
+  );
 
   if (cos) {
     return <CosView model={cos} docked={docked} choices={choices} projects={projects} />;
@@ -197,14 +196,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
 
       <main ref={scroller} onScroll={onScroll}>
         <div className="thread">
-        {events.map((e) => (
-          <EventView key={e.seq} ev={e} results={results} showDebug={showDebug} />
-        ))}
-        {active && !run.pendingApproval && (
-          <div className="working">
-            <span className="dot live" aria-hidden="true" /> Working…
-          </div>
-        )}
+          <Conversation blocks={blocks} onLink={openLink} />
         </div>
       </main>
 
@@ -373,7 +365,6 @@ interface CosModel {
 }
 
 /** Tool names as the CLI reports them: "mcp__metaharness__dispatch" (Claude), "metaharness.dispatch" (Codex). */
-const cosTool = (name: string) => name.replace(/^mcp__metaharness__|^metaharness[.:/]/, '');
 
 function parseJson(text?: string): Record<string, any> | undefined {
   if (!text) return undefined;
@@ -391,11 +382,6 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
   const scroller = useRef<HTMLElement>(null);
   const stick = useRef(true);
   const running = state.status === 'running';
-  const results = useMemo(() => {
-    const m = new Map<string, ToolResult>();
-    for (const e of state.events) if (e.t === 'tool_result') m.set(e.id, e);
-    return m;
-  }, [state.events]);
   const byRun = useMemo(() => new Map(runs.map((r) => [r.runId, r])), [runs]);
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -407,7 +393,19 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
     setDraft('');
     stick.current = true;
   };
-  const shown = state.events.filter((e) => e.t !== 'tool_result' && e.t !== 'usage' && !(e.t === 'turn_end' && e.reason === 'done'));
+  const blocks = useMemo(
+    () =>
+      toBlocks(state.events, {
+        live: running,
+        cardFor: (call, result) => {
+          if (harnessTool(call.name) !== 'dispatch') return undefined;
+          const id = parseJson(result?.output)?.run_id;
+          const run = id ? byRun.get(String(id)) : undefined;
+          return run ? <DispatchCard run={run} /> : undefined;
+        },
+      }),
+    [state.events, running, byRun],
+  );
 
   return (
     <div className="chat cos">
@@ -452,24 +450,13 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
         }}
       >
         <div className="thread">
-          {shown.length === 0 && (
+          {state.events.length === 0 && (
             <div className="cos-intro">
               <p>Tell the Chief of Staff what you need across your projects. It reads each project's notes and open work, writes a task brief for each piece, and starts the agents. Each one shows up here as a card you can open.</p>
               <p className="muted">For example: "Fix the token refresh race in api-core, and add dark-mode tokens to billing-web once that's merged."</p>
             </div>
           )}
-          {shown.map((e) =>
-            e.t === 'tool_call' ? (
-              <CosToolView key={`${e.ts}-${e.seq}`} call={e} result={results.get(e.id)} runs={byRun} />
-            ) : (
-              <EventView key={`${e.ts}-${e.seq}`} ev={e} results={results} showDebug={false} />
-            ),
-          )}
-          {running && (
-            <div className="working">
-              <span className="dot live" aria-hidden="true" /> Working…
-            </div>
-          )}
+          <Conversation blocks={blocks} onLink={openLink} />
         </div>
       </main>
 
@@ -494,40 +481,6 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
         </div>
       </footer>
     </div>
-  );
-}
-
-/** One Meta-Harness tool call, in words; a dispatch becomes a card for the run it started. */
-function CosToolView({ call, result, runs }: { call: ToolCall; result?: ToolResult; runs: Map<string, CosRun> }) {
-  const name = cosTool(call.name);
-  const input = (call.input ?? {}) as Record<string, any>;
-  const out = parseJson(result?.output);
-  const failed = result && (!result.ok || (!out && name !== 'read_result'));
-  if (name === 'dispatch') {
-    const run = out?.run_id ? runs.get(String(out.run_id)) : undefined;
-    if (run) return <DispatchCard run={run} />;
-    return (
-      <div className={`cos-step ${out?.rejected || failed ? 'warn' : ''}`}>
-        {!result ? 'Starting' : out?.rejected ? `Not started: ${out.rejected}` : failed ? `Couldn't start: ${result.output ?? ''}` : 'Started'} {String(input.packet_id ?? '')}
-      </div>
-    );
-  }
-  const words: Record<string, string> = {
-    list_projects: 'Looked over the projects',
-    get_project_status: `Read ${input.project ?? 'a project'}'s notes and open work`,
-    create_packet: out?.packet_id ? `Wrote the brief ${out.packet_id} · ${input.title ?? ''}` : `Writing a brief · ${input.title ?? ''}`,
-    list_runs: input.project ? `Checked ${input.project}'s tasks` : 'Checked the tasks',
-    read_result: `Read the result of ${input.packet_id ?? 'a task'}`,
-    cancel: 'Cancelled a run',
-  };
-  return (
-    <details className={`cos-step ${failed && result?.output && !out ? 'warn' : ''}`}>
-      <summary>
-        <span className="icon">{!result ? '◌' : result.ok ? '✓' : '✗'}</span> {words[name] ?? name}
-      </summary>
-      <pre>{JSON.stringify(call.input, null, 2)}</pre>
-      {result?.output && <pre className="output">{result.output.slice(0, 4000)}</pre>}
-    </details>
   );
 }
 
@@ -740,73 +693,3 @@ function statusHint(s: RunStatus, readOnly: boolean): string {
   return 'Agent is working…';
 }
 
-function EventView({ ev, results, showDebug }: { ev: HarnessEvent; results: Map<string, ToolResult>; showDebug: boolean }) {
-  switch (ev.t) {
-    case 'text':
-      if (ev.role === 'user') return <div className="msg user">{ev.text}</div>;
-      if (ev.role === 'system') return <div className="msg system">{ev.text}</div>;
-      return (
-        <div className="msg assistant">
-          <Markdown text={ev.text} onLink={openLink} />
-        </div>
-      );
-    case 'tool_call':
-      return <ToolView call={ev} result={results.get(ev.id)} />;
-    case 'error':
-      return <div className="msg error">{ev.message}</div>;
-    case 'usage':
-      if (ev.inputTokens === undefined && ev.outputTokens === undefined) return null;
-      return (
-        <div className="usage">
-          {fmt(ev.inputTokens)} in · {fmt(ev.outputTokens)} out{ev.costUsd ? ` · $${ev.costUsd.toFixed(4)}` : ''}
-        </div>
-      );
-    case 'turn_end':
-      return ev.reason === 'done' ? null : <div className={`msg system ${ev.reason}`}>Turn {ev.reason === 'error' ? 'failed' : 'interrupted'}</div>;
-    case 'stderr':
-      return showDebug ? <pre className="debugline">stderr: {ev.text}</pre> : null;
-    case 'raw':
-      return showDebug ? <pre className="debugline">raw: {ev.line}</pre> : null;
-    default:
-      return null;
-  }
-}
-
-function ToolView({ call, result }: { call: ToolCall; result?: ToolResult }) {
-  const status = !result ? 'pending' : result.ok ? 'ok' : 'fail';
-  const first = result?.output?.split('\n').find((l) => l.trim())?.trim();
-  const lines = result?.output ? result.output.split('\n').filter((l) => l.trim()).length : 0;
-  return (
-    <details className={`tool ${status}`}>
-      <summary>
-        <span className="tool-line">
-          <span className="tdot" aria-hidden="true" />
-          <span className="name">{call.name}</span>
-          <span className="hint">{toolHint(call.input)}</span>
-        </span>
-        {first && (
-          <span className="tool-out" aria-hidden="true">
-            <span className="elbow">⎿</span>
-            <span className="tool-first">{first.length > 140 ? `${first.slice(0, 140)}…` : first}</span>
-            {lines > 1 && <span className="tool-more"> +{lines - 1} lines</span>}
-          </span>
-        )}
-      </summary>
-      <div className="tool-body">
-        <pre>{JSON.stringify(call.input, null, 2)}</pre>
-        {result?.output && <pre className="output">{result.output}</pre>}
-      </div>
-    </details>
-  );
-}
-
-function toolHint(input: unknown): string {
-  if (!input || typeof input !== 'object') return '';
-  const o = input as Record<string, unknown>;
-  const v = o.command ?? o.file_path ?? o.path ?? o.pattern ?? o.url ?? o.query ?? o.description;
-  if (Array.isArray(v)) return v.join(' ').slice(0, 120);
-  return typeof v === 'string' ? v.slice(0, 120) : '';
-}
-
-
-const fmt = (n?: number) => (n === undefined ? '–' : n.toLocaleString());

@@ -126,3 +126,17 @@ describe('launch flags keep the CLI whole (D28)', () => {
     expect(codex.startSpec({ ...base(), toolless: true }).args.join(' ')).toContain('read-only');
   });
 });
+
+describe('reasoning reaches the chat as thinking', () => {
+  it('Claude: a thinking content block', () => {
+    const evs = new ClaudeParser().parse({ type: 'assistant', message: { content: [{ type: 'thinking', thinking: 'Check the callers.' }, { type: 'text', text: 'On it.' }] } });
+    expect(evs).toContainEqual({ t: 'thinking', text: 'Check the callers.' });
+    expect(evs).toContainEqual({ t: 'text', role: 'assistant', text: 'On it.' });
+  });
+
+  it('Codex: a completed reasoning item', () => {
+    const p = new CodexParser();
+    expect(p.parse({ type: 'item.completed', item: { id: 'r1', type: 'reasoning', text: '**Planning** the fix' } })).toEqual([{ t: 'thinking', text: '**Planning** the fix' }]);
+    expect(p.parse({ type: 'item.started', item: { id: 'r2', type: 'reasoning', text: '' } })).toEqual([]);
+  });
+});

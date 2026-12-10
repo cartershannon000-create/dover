@@ -54,7 +54,7 @@ export class CodexParser implements LineParser {
       case 'agent_message':
         return kind === 'item.completed' && item.text ? [{ t: 'text', role: 'assistant', text: item.text }] : [];
       case 'reasoning':
-        return [];
+        return kind === 'item.completed' && typeof item.text === 'string' && item.text.trim() ? [{ t: 'thinking', text: item.text }] : [];
       case 'command_execution': {
         const out = call('shell', { command: item.command });
         if (kind === 'item.completed') {
