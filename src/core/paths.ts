@@ -37,6 +37,10 @@ export class HarnessPaths {
   get tmpDir() {
     return path.join(this.home, 'tmp');
   }
+  /** One link per project, to open in VS Code (D33). */
+  get projectsDir() {
+    return path.join(this.home, 'Projects');
+  }
 }
 
 /** Per-repo history folder, excluded from git via .git/info/exclude (D17). */

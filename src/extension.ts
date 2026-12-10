@@ -15,6 +15,7 @@ import { DaemonSettings, SharedFile, daemonSocketPath, fileHash } from './daemon
 import { describeCron } from './core/cron';
 import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, HarnessEvent, Project, RunRecord } from './core/types';
 import { orderProjects } from './core/projectOrder';
+import { syncProjectLinks, throughLink } from './core/projectLinks';
 import { harnessToolProject, stepWords } from './core/stepWords';
 import { ChatPanels } from './ui/chatPanel';
 import { registerGitContent } from './ui/diffReview';
@@ -179,6 +180,44 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
   // ----- UI
   const panels = new ChatPanels(ctx.extensionUri, sup, registry, adapters);
+
+  // ----- the projects folder (D33): <home>/Projects links every project, for the Explorer
+  let links = new Map<string, string>();
+  const syncLinks = () => {
+    try {
+      links = syncProjectLinks(paths.projectsDir, registry.list());
+    } catch (e) {
+      out.warn(`Couldn't update the projects folder ${paths.projectsDir}: ${(e as Error).message}`);
+    }
+  };
+  syncLinks();
+  registry.on('change', syncLinks);
+  const samePath = (a: string, b: string) => {
+    const n = (p: string) => path.resolve(p).replace(/[\\/]+$/, '');
+    return process.platform === 'linux' ? n(a) === n(b) : n(a).toLowerCase() === n(b).toLowerCase();
+  };
+  const projectsFolderOpen = () => (vscode.workspace.workspaceFolders ?? []).some((f) => samePath(f.uri.fsPath, paths.projectsDir));
+  ctx.subscriptions.push(vscode.workspace.onDidChangeWorkspaceFolders(() => workspaceHub.refresh()));
+  // Chat links and picks go through the links when that folder is open, so a file has one tab.
+  panels.viaLinks = {
+    file: (f) => (projectsFolderOpen() ? throughLink(f, links, registry.list()) : undefined),
+    folder: (projectId) => (projectsFolderOpen() ? links.get(projectId) : undefined),
+  };
+  // VS Code's file watcher may not follow links: refresh the Explorer a moment after agents write.
+  let explorerTimer: NodeJS.Timeout | undefined;
+  sup.on('event', (_runId: string, ev: HarnessEvent) => {
+    if (ev.t !== 'tool_result' || explorerTimer || !projectsFolderOpen()) return;
+    explorerTimer = setTimeout(() => {
+      explorerTimer = undefined;
+      void vscode.commands.executeCommand('workbench.files.action.refreshFilesExplorer').then(undefined, () => undefined);
+    }, 2_000);
+  });
+  const openProjectsFolder = async () => {
+    syncLinks();
+    if (projectsFolderOpen()) return void vscode.commands.executeCommand('workbench.view.explorer');
+    // An empty window becomes the projects window; one with a folder keeps it, and a new one opens.
+    await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(paths.projectsDir), { forceNewWindow: !!vscode.workspace.workspaceFolders?.length });
+  };
   panels.cosModel = {
     get: () => cfg().get<string>('cos.model') ?? '',
     set: async (model) => {
@@ -281,6 +320,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       cos: { status: cosStatus, dispatched: sup.runs().filter((r) => r.source === 'chat' && r.status !== 'done' && r.status !== 'cancelled').length },
       addProjectAsk,
       settingsAsk,
+      projectsFolder: { path: paths.projectsDir, open: projectsFolderOpen() },
       settings: {
         ...(({ theme, size, cosName }) => ({ theme, size, cosName }))(appearance()),
         cosAgent: (cfg().get<string>('cos.agent') ?? '') as AgentKind | '',
@@ -535,13 +575,13 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
           canSelectFolders: true,
           canSelectFiles: false,
           openLabel: 'Choose Repository',
-          defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+          defaultUri: projectsFolderOpen() ? undefined : vscode.workspace.workspaceFolders?.[0]?.uri,
         });
         return picked?.[0]?.fsPath;
       }
       case 'addProject':
         // undefined = the user declined to turn the folder into a repo; the form stays open.
-        return (await addProject(expandHomePath(r.folder), r.agent, r.finishMode))?.id;
+        return (await addProject(realFolder(expandHomePath(r.folder), paths.projectsDir), r.agent, r.finishMode))?.id;
       case 'removeProject':
         return vscode.commands.executeCommand('metaharness.removeProject', r.projectId);
       case 'setPermission':
@@ -596,6 +636,13 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         if (!allowed[r.key]?.(r.value)) throw new Error(`Not a valid value for ${r.key}.`);
         await cfg().update(r.key, typeof r.value === 'string' ? r.value.trim() : r.value, vscode.ConfigurationTarget.Global);
         return;
+      }
+      case 'openProjectsFolder':
+        return openProjectsFolder();
+      case 'revealProject': {
+        const at = links.get(r.projectId);
+        if (at && projectsFolderOpen()) return vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(at));
+        return openProjectsFolder();
       }
       case 'openSettings':
         settingsAsk = Date.now();
@@ -771,6 +818,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   reg('metaharness.open', () => tabs.open());
   reg('metaharness.openNewTab', () => tabs.create());
   reg('metaharness.openSidebar', () => vscode.commands.executeCommand(`${WorkspaceView.id}.focus`));
+  reg('metaharness.openProjectsFolder', openProjectsFolder);
   reg('metaharness.openSettings', async () => {
     await vscode.commands.executeCommand(`${WorkspaceView.id}.focus`);
     settingsAsk = Date.now();
@@ -828,6 +876,17 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
 
   // Closing the window leaves the agents running in the background process.
   ctx.subscriptions.push(status, out);
+}
+
+/** A folder picked through the projects folder (D33) is the folder its link points to. */
+function realFolder(p: string, projectsDir: string): string {
+  const rel = path.relative(projectsDir, p);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return p;
+  try {
+    return fs.realpathSync.native(p);
+  } catch {
+    return p;
+  }
 }
 
 function expandHomePath(p: string): string {

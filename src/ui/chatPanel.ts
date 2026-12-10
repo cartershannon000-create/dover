@@ -130,6 +130,8 @@ export class ChatPanels implements vscode.WebviewViewProvider {
   openTab?: (runId: string) => void;
   /** The Chief of Staff's model setting ('' = the CLI's default). */
   cosModel?: { get(): string; set(model: string): Promise<void> };
+  /** The projects folder (D33), while this window has it open: a file or project seen through its link. */
+  viaLinks?: { file(f: string): string | undefined; folder(projectId: string): string | undefined };
   /** Starts a task from a project overview (default agent and model); returns the run id. */
   startTask?: (projectId: string, text: string) => Promise<string>;
   private projectTimer?: NodeJS.Timeout;
@@ -481,7 +483,7 @@ export class ChatPanels implements vscode.WebviewViewProvider {
     const bases = [run && !run.worktreeRemoved ? run.worktree : undefined, project?.repoPath].filter((b): b is string => !!b);
     const candidates = path.isAbsolute(raw) ? [raw] : bases.map((b) => path.join(b, raw));
     const hit = candidates.find((c) => fs.existsSync(c));
-    if (hit) await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(hit));
+    if (hit) await vscode.commands.executeCommand('vscode.open', vscode.Uri.file(this.viaLinks?.file(hit) ?? hit));
   }
 
   /**
@@ -491,7 +493,8 @@ export class ChatPanels implements vscode.WebviewViewProvider {
    */
   private async pickFiles(run?: RunRecord, projectId?: string): Promise<string[]> {
     const project = this.registry.get(run?.projectId ?? projectId ?? '');
-    const bases = [run && !run.worktreeRemoved ? run.worktree : undefined, project?.repoPath].filter((b): b is string => !!b);
+    const linked = project ? this.viaLinks?.folder(project.id) : undefined;
+    const bases = [run && !run.worktreeRemoved ? run.worktree : undefined, project?.repoPath, linked].filter((b): b is string => !!b);
     const picked = await vscode.window.showOpenDialog({ canSelectMany: true, canSelectFolders: true, openLabel: 'Add to message', defaultUri: bases[0] ? vscode.Uri.file(bases[0]) : undefined });
     return (picked ?? []).map((u) => {
       for (const b of bases) {

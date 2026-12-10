@@ -100,6 +100,7 @@ const WORKSPACE: WorkspaceSnapshot = {
     { id: 'p2', name: 'billing-web', repoPath: '/Users/me/code/work/billing-web', defaultAgent: 'codex', finishMode: 'pr', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-20 * 24 * HOUR), runs: BILLING_RUNS },
     { id: 'p3', name: 'docs-site', repoPath: '/Users/me/code/docs-site', defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-40 * 24 * HOUR), runs: [] },
   ],
+  projectsFolder: { path: '/Users/me/MetaHarness/Projects', open: false },
   settings: { theme: 'neutral', size: 'small', cosName: 'Chief of Staff', cosAgent: '', cosModel: '', resolved: { cosAgent: 'claude', cosModel: 'haiku' }, speakReplies: false, voice: '' },
 };
 
@@ -344,6 +345,7 @@ export const SCENARIOS: Scenario[] = [
   { name: 'workspace-model-menu', page: 'workspace', surface: 'view', width: 340, height: 900, workspace: ws(WORKSPACE), click: ['.new-task-btn', '.task-foot .dd-trigger'] },
   { name: 'workspace-add-project', page: 'workspace', surface: 'view', width: 340, height: 1250, workspace: ws(WORKSPACE), click: ['.add-project'] },
   { name: 'workspace-finish-menu', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(EMPTY_WORKSPACE), click: ['.form-card .row:nth-child(2) .dd-trigger'] },
+  { name: 'workspace-project-menu', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws(WORKSPACE), click: ['.project-actions .icon-btn[aria-label="More project actions"]'] },
   { name: 'settings', page: 'workspace', surface: 'view', width: 340, height: 700, workspace: ws(WORKSPACE), click: ['.icon-btn[aria-label="Settings"]'] },
   {
     name: 'settings-named-voice',
