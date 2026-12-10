@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import { createAdapters } from './adapters';
 import { clearResolveCache } from './adapters/process';
 import { ensureDir } from './core/fsutil';
+import { lockHolder } from './core/lock';
 import { getLongPaths, initRepo, repoTopLevel, setLongPaths } from './core/git';
 import { HarnessPaths, repoPaths } from './core/paths';
 import { CONTEXT_TEMPLATE, ProjectRegistry } from './core/registry';
@@ -12,7 +13,7 @@ import { AuditLog } from './core/state';
 import { RemoteSupervisor } from './daemon/client';
 import { DaemonSettings, SharedFile, daemonSocketPath, fileHash } from './daemon/protocol';
 import { describeCron } from './core/cron';
-import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, Project, RunRecord } from './core/types';
+import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, HarnessEvent, Project, RunRecord } from './core/types';
 import { ChatPanels } from './ui/chatPanel';
 import { registerGitContent } from './ui/diffReview';
 import { finishCommands } from './ui/finishFlow';
@@ -24,6 +25,7 @@ import { ScheduleStore } from './core/schedules';
 import { TodoStore } from './core/todos';
 import { resultDone, todoIntake, todoUpdates } from './core/intake';
 import { compareVersions, latestRelease, repoSlug } from './core/updates';
+import { SignInState, signInAfter } from './core/signin';
 import { AgentInfo, KNOWN_MODELS, WorkspaceRequest, WorkspaceView } from './ui/workspaceView';
 
 export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
@@ -85,6 +87,8 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       ),
     }),
     start: () => {
+      // An older window still runs agents itself and holds the lock: a new process would only wait and give up.
+      if (lockHolder(paths.lockFile)?.kind === 'window') return;
       const fd = fs.openSync(daemonLog, 'a');
       const child = spawn(process.execPath, [daemonJs, '--home', paths.home], {
         detached: true,
@@ -117,10 +121,26 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   sup.on('connection', (up: boolean) => up && sup.setFocused(vscode.window.state.focused));
   void readGithubToken();
   ctx.subscriptions.push(vscode.authentication.onDidChangeSessions((e) => e.provider.id === 'github' && void readGithubToken()));
-  void sup.connect().catch((e: Error) => {
-    out.error(e.message);
-    void vscode.window.showErrorMessage(`${e.message}. Details: ${daemonLog}`);
-  });
+  // Reach the background process. If it can't start, say why once, and keep trying every 30 s: the
+  // usual cause is another window still on a Meta-Harness older than D25, and once that window
+  // reloads it starts the background process itself.
+  let connectTold = false;
+  const connectLoop = () =>
+    void sup.connect().catch((e: Error) => {
+      out.error(e.message);
+      if (!connectTold) {
+        connectTold = true;
+        const holder = lockHolder(paths.lockFile);
+        if (holder?.kind === 'window') {
+          void vscode.window.showWarningMessage(
+            'Another VS Code window is running an older Meta-Harness that runs agents inside that window, so this one can\'t start the shared background process. In that window, run Developer: Reload Window. This window connects by itself afterwards.',
+          );
+        } else void vscode.window.showErrorMessage(`${e.message}. Details: ${daemonLog}`);
+      }
+      const retry = setTimeout(connectLoop, 30_000);
+      ctx.subscriptions.push({ dispose: () => clearTimeout(retry) });
+    });
+  connectLoop();
 
   // ----- terminal mode (D18)
   const terminals = new Map<vscode.Terminal, string>();
@@ -167,10 +187,30 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
       }),
     );
     for (const f of found) out.info(`${f.kind}: ${JSON.stringify(f)}`);
+    detected = found;
+    return withSignIn();
+  };
+  // What the CLIs report, corrected by what their runs said (a CLI can claim to be signed in and still fail).
+  let detected: AgentInfo[] = [];
+  let signIn: SignInState = ctx.globalState.get<SignInState>('signIn') ?? {};
+  const withSignIn = (): AgentInfo[] => {
+    const found = detected.map((f) => {
+      const failed = signIn[f.kind];
+      return failed ? { ...f, loggedIn: false, note: `Its last run couldn't sign in: ${failed.message}` } : f;
+    });
     agentInfo = found;
     workspaceHub.refresh();
     return found;
   };
+  const noteSignIn = (agent: AgentKind | undefined, ev: HarnessEvent) => {
+    const next = agent && signInAfter(signIn, agent, ev);
+    if (!next) return;
+    signIn = next;
+    void ctx.globalState.update('signIn', signIn);
+    if (agentInfo) withSignIn();
+  };
+  sup.on('event', (runId: string, ev: HarnessEvent) => noteSignIn(sup.get(runId)?.agent, ev));
+  sup.on('cos-event', (ev: HarnessEvent) => noteSignIn((cfg().get<string>('cos.agent') || 'claude') as AgentKind, ev));
 
 
   // Workspace and Reminders state, shared by the side-bar sections and every Meta-Harness tab.
@@ -470,6 +510,9 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         await sup.setPaused(!sup.paused);
         return;
       case 'refreshAgents':
+        // You asked to check again, probably after signing in: forget what failed runs said.
+        signIn = {};
+        void ctx.globalState.update('signIn', signIn);
         await detectAgents();
         return;
       case 'setDefaultAgent':
