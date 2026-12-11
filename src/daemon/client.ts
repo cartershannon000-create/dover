@@ -15,8 +15,9 @@ export interface RemoteOptions {
   /** Start the daemon (detached). Called when nothing answers on the socket. */
   start: () => void;
   settings: () => DaemonSettings;
-  /** Hash of the daemon code this window would start; a running daemon with other code restarts when idle. */
-  build?: string;
+  /** Hash of the daemon code this window would start, read at each connect (the code can be rebuilt while
+   *  the window is open); a running daemon with other code restarts when idle. */
+  build?: string | (() => string | undefined);
   client: string;
   log?: (m: string) => void;
 }
@@ -151,14 +152,15 @@ export class RemoteSupervisor extends EventEmitter {
         sock.on('close', () => this.onClose(sock));
         sock.on('error', () => undefined);
         try {
-          const hello = (await this.request({ op: 'hello', protocol: PROTOCOL, settings: this.opts.settings(), build: this.opts.build, client: this.opts.client })) as HelloReply;
+          const build = typeof this.opts.build === 'function' ? this.opts.build() : this.opts.build;
+          const hello = (await this.request({ op: 'hello', protocol: PROTOCOL, settings: this.opts.settings(), build, client: this.opts.client })) as HelloReply;
           this.list = hello.runs;
           this.isPaused = hello.paused;
           this.daemonPid = hello.pid;
           this.connected = true;
           this.emit('connection', true);
           this.emit('change');
-          if (this.opts.build && hello.build && hello.build !== this.opts.build) {
+          if (build && hello.build && hello.build !== build) {
             this.opts.log?.(`daemon runs older code (${hello.build.slice(0, 8)}); it restarts when no agent is working`);
             void this.restartWhenIdle().catch(() => undefined);
           }

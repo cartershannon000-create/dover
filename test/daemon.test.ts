@@ -65,7 +65,7 @@ let server: DaemonServer;
 let exits: string[];
 let clients: RemoteSupervisor[];
 
-async function startServer(opts: { idleMs?: number } = {}) {
+async function startServer(opts: { idleMs?: number; diskBuild?: () => string | undefined } = {}) {
   agent = new HeldAdapter();
   const adapters = { claude: agent, codex: agent, cursor: agent, copilot: agent } as unknown as AdapterRegistry;
   sup = new Supervisor({ paths, registry, state: new StateStore(paths), audit: new AuditLog(paths), adapters, settings: () => SETTINGS });
@@ -75,6 +75,7 @@ async function startServer(opts: { idleMs?: number } = {}) {
     registry,
     todos,
     build: 'build-1',
+    diskBuild: opts.diskBuild,
     log: () => undefined,
     onSettings: () => undefined,
     onExit: (r) => exits.push(r),
@@ -218,6 +219,16 @@ describe('daemon: lifecycle', () => {
     const a = client('A', 'build-2');
     await a.connect();
     await waitFor(() => exits.length === 1);
+  });
+
+  it('stays up when a window from before a rebuild asks it to restart but it already runs the code on disk', async () => {
+    server.close();
+    await startServer({ diskBuild: () => 'build-1' });
+    const a = client('A', 'build-0');
+    await a.connect();
+    await new Promise((r) => setTimeout(r, 20));
+    server.onTick();
+    expect(exits).toEqual([]);
   });
 
   it('exits when idle with no windows', async () => {

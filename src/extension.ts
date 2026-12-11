@@ -69,7 +69,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
   const sup = new RemoteSupervisor({
     socketPath: daemonSocketPath(paths.home),
     client: `${vscode.env.sessionId.slice(0, 8)}:${process.pid}`,
-    build: fileHash(daemonJs),
+    build: () => fileHash(daemonJs),
     settings: (): DaemonSettings => ({
       maxRunning: cfg().get<number>('limits.maxRunning') ?? 4,
       maxPerProject: cfg().get<number>('limits.maxPerProject') ?? 2,

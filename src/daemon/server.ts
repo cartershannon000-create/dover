@@ -17,6 +17,10 @@ export interface DaemonServerDeps {
   cos?: ChiefOfStaff;
   daily?: DailySummaries;
   build?: string;
+  /** Hash of the daemon code on disk now. A restart asked for while this equals `build` is ignored:
+   *  this daemon already runs the newest code, and a window started before a rebuild would otherwise
+   *  ask every new daemon to restart, forever. */
+  diskBuild?: () => string | undefined;
   log: (m: string) => void;
   /** A window sent its settings (the first hello, or a configuration change). */
   onSettings: (s: DaemonSettings) => void;
@@ -179,10 +183,15 @@ export class DaemonServer {
             this.closingDay--;
           }
         }
-        case 'restartWhenIdle':
+        case 'restartWhenIdle': {
+          if (this.deps.build && this.deps.diskBuild?.() === this.deps.build) {
+            this.deps.log('restart asked for, but this daemon already runs the newest code; staying up');
+            return reply({ id: m.id, ok: true, value: { working: this.working(), current: true } });
+          }
           this.restartPending = true;
           reply({ id: m.id, ok: true, value: { working: this.working() } });
           return this.onTick();
+        }
       }
     } catch (err) {
       reply({ id: m.id, ok: false, error: (err as Error).message });

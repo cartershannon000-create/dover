@@ -98,6 +98,7 @@ async function main(): Promise<void> {
     todos,
     schedules,
     build,
+    diskBuild: () => fileHash(__filename),
     log,
     onSettings: (s) => {
       settings = s;
