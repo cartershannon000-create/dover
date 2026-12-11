@@ -56,9 +56,9 @@ export function clearResolveCache(): void {
   resolveCache.clear();
 }
 
-export function runCapture(cmd: string, args: string[], timeoutMs = 15_000): Promise<{ code: number; stdout: string; stderr: string }> {
+export function runCapture(cmd: string, args: string[], timeoutMs = 15_000, opts: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolve) => {
-    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true, shell: process.platform === 'win32' && /\.cmd$/i.test(cmd) }, (err, stdout, stderr) => {
+    execFile(cmd, args, { timeout: timeoutMs, windowsHide: true, shell: process.platform === 'win32' && /\.cmd$/i.test(cmd), cwd: opts.cwd, env: opts.env }, (err, stdout, stderr) => {
       const raw: unknown = err ? (err as { code?: unknown }).code : 0;
       resolve({ code: typeof raw === 'number' ? raw : err ? 1 : 0, stdout: String(stdout), stderr: String(stderr) });
     });

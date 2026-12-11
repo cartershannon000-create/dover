@@ -60,6 +60,7 @@ function setup(mcp: string | null = '/tmp/mcp.json', act?: ActOnUpdates) {
     settings: () => ({ agent: 'claude', model: 'sonnet', actOnUpdates: act ?? 'off' }),
     wakeDelayMs: 10,
     mcpConfigFile: () => mcp ?? undefined,
+    scopedBridge: () => (mcp ? ({ command: 'node', args: ['bridge.js', '--scope', 'cos'], grant: () => ({ env: 'G', value: 'v', release: () => undefined }), stateDir: '/tmp/s' }) : undefined),
     projectDirs: () => ['/work/api', '/work/web'],
     today: () => day,
   });
@@ -77,6 +78,7 @@ describe('Chief of Staff (WP-08)', () => {
     expect(first.permissionProfile).toBe('auto');
     expect(first.writableDirs).toEqual(['/work/api', '/work/web']);
     expect(first.mcpConfigFile).toBe('/tmp/mcp.json');
+    expect(first.scopedBridge?.args).toEqual(['bridge.js', '--scope', 'cos']); // Cursor's way in (D36)
     expect(first.model).toBe('sonnet');
     expect(first.prompt).toContain('Today is 2026-12-07.');
     expect(first.prompt).toContain('Fix X in api and Y in web');

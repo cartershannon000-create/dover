@@ -37,6 +37,12 @@ export interface StartOpts {
   approvals?: { configFile: string; tool: string };
   /** The Meta-Harness MCP server as a stdio command, for CLIs configured that way (Codex). */
   mcpBridge?: { command: string; args: string[]; env?: Record<string, string> };
+  /**
+   * The Meta-Harness tools as a stdio bridge whose launch line goes in a file the agent can read
+   * and edit (Cursor's .cursor/mcp.json, D36). `args` carry only a non-secret selector; `grant()`
+   * makes a secret for one launch, passed in the CLI's own environment, which the bridge checks.
+   */
+  scopedBridge?: ScopedBridge;
   /** No tools at all: the summarizer only reads its prompt and answers (spec §4.11). */
   toolless?: boolean;
   /** Scratch folder for temp files (e.g. system prompt file). */
@@ -66,4 +72,14 @@ export interface AgentAdapter {
 export interface AdapterSettings {
   path?: string;
   useWsl?: boolean;
+}
+
+export interface ScopedBridge {
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+  /** Issue the grant for one launch: put `value` in the CLI's environment as `env`; `release` when it ends. */
+  grant(): { env: string; value: string; release(): void };
+  /** Where an adapter keeps what it must restore after the run (a file it changed), so a crash can be undone. */
+  stateDir: string;
 }

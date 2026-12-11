@@ -59,14 +59,14 @@ export async function defaultBranch(repo: string): Promise<string> {
 }
 
 /** Keep .metaharness/ out of git without touching the tracked .gitignore (D17). */
-export async function ensureExcluded(repo: string, entry: string): Promise<void> {
+export async function ensureExcluded(repo: string, entry: string, comment = 'Meta-Harness history (local only)'): Promise<void> {
   const excludeFile = path.join(await gitCommonDir(repo), 'info', 'exclude');
   ensureDir(path.dirname(excludeFile));
   const current = fs.existsSync(excludeFile) ? fs.readFileSync(excludeFile, 'utf8') : '';
   const lines = current.split(/\r?\n/).map((l) => l.trim());
   if (lines.includes(entry) || lines.includes(entry.replace(/\/$/, ''))) return;
   const sep = current.length && !current.endsWith('\n') ? '\n' : '';
-  fs.appendFileSync(excludeFile, `${sep}# Meta-Harness history (local only)\n${entry}\n`);
+  fs.appendFileSync(excludeFile, `${sep}# ${comment}\n${entry}\n`);
 }
 
 export interface WorktreeSpec {

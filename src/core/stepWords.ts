@@ -108,6 +108,8 @@ export function stepWords(name: string, input: unknown, output?: string): { text
       return { text: `Handed off: ${clip(i.description ?? i.prompt, 50)}` };
     case 'TodoWrite':
       return { text: 'Updated its plan' };
+    case 'getMcpTools': // Cursor looks a tool up before it calls it (WP-28)
+      return { text: i.server === 'metaharness' ? 'Looked up the Meta-Harness tools' : i.server ? `Looked up ${i.server}'s tools` : 'Looked up its tools' };
     case 'file_change': {
       const files = Array.isArray(i.changes) ? i.changes.map((c: any) => base(c.path)).filter(Boolean) : [];
       return { text: files.length === 1 ? `Edited ${files[0]}` : `Edited ${files.length || 'some'} files`, detail: files.length > 1 ? clip(files.join(', '), 50) : undefined };

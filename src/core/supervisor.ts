@@ -49,9 +49,10 @@ export interface SupervisorDeps {
   /**
    * Meta-Harness's tools for one run: an MCP config for its own endpoint, which offers the user's
    * Reminders (add_reminder and friends) and, in "ask" projects, the permission-prompt tool that
-   * routes prompts here (§4.6). `bridge` is the same server over stdio, for Codex.
+   * routes prompts here (§4.6). `bridge` is the same server over stdio, for Codex; `scopedBridge`
+   * the same again for Cursor, whose config file sits where the agent can edit it (D36).
    */
-  runTools?: (runId: string) => { configFile: string; tool: string; bridge?: StartOpts['mcpBridge'] } | undefined;
+  runTools?: (runId: string) => { configFile: string; tool: string; bridge?: StartOpts['mcpBridge']; scopedBridge?: StartOpts['scopedBridge'] } | undefined;
 }
 
 export type ApprovalDecision = 'once' | 'session' | 'deny';
@@ -733,6 +734,7 @@ export class Supervisor extends EventEmitter {
       if (project.permissionProfile === 'ask' && adapter.capabilities.permissionRouting) opts.approvals = tools;
       else opts.mcpConfigFile = tools.configFile;
       if (tools.bridge) opts.mcpBridge = tools.bridge;
+      if (tools.scopedBridge) opts.scopedBridge = tools.scopedBridge;
     }
     this.deps.state.patch(run.runId, { status: 'starting', pendingPrompt: undefined, inFlightPrompt: prompt, firstTurn: false });
     let agentRun: AgentRun;

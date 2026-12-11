@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AdapterRegistry } from '../src/adapters';
 import type { AgentAdapter, AgentRun, StartOpts } from '../src/adapters/types';
 import { McpServer } from '../src/daemon/mcp';
+import { issueGrant } from '../src/core/bridgeGrant';
 import { CosRelay, TaskUpdate } from '../src/core/cosRelay';
 import { HarnessPaths } from '../src/core/paths';
 import { ProjectRegistry } from '../src/core/registry';
@@ -262,5 +263,95 @@ describe('Reminders and workspace tools (WP-25)', () => {
     expect((await tool('add_project', { folder: 'relative/path' })).error).toBe(true);
     expect((await tool('remove_project', { project: 'web' })).value).toEqual({ removed: 'web' });
     expect(registry.get('web')).toBeUndefined();
+  });
+});
+
+// WP-28, D36: the bridge Cursor launches from a .cursor/mcp.json the agent can edit.
+describe('scoped stdio bridge (Cursor)', () => {
+  let bundle: string;
+  beforeEach(() => {
+    if (!bundle) {
+      bundle = path.join(tmpDir('mh-bridge-'), 'bridge.js');
+      buildSync({ entryPoints: [path.join(__dirname, '../src/daemon/mcpBridge.ts')], bundle: true, platform: 'node', outfile: bundle, logLevel: 'error' });
+    }
+  });
+
+  /** Launch the bridge as Cursor would: argv from the config file, the grant in its environment. */
+  async function bridge(args: string[], grant: string | undefined, lines: unknown[]): Promise<{ code: number | null; out: unknown[]; err: string }> {
+    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: process.env.HOME };
+    if (grant !== undefined) env.MH_BRIDGE_GRANT = grant;
+    const child = spawn(process.execPath, [bundle, ...args], { stdio: ['pipe', 'pipe', 'pipe'], env });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (b: Buffer) => (out += b.toString()));
+    child.stderr.on('data', (b: Buffer) => (err += b.toString()));
+    for (const l of lines) child.stdin.write(JSON.stringify(l) + '\n');
+    child.stdin.end();
+    const code = await new Promise<number | null>((r) => child.on('exit', r));
+    return { code, out: out.trim() ? out.trim().split('\n').map((l) => JSON.parse(l)) : [], err };
+  }
+  const scope = (s: string) => ['--home', paths.home, '--scope', s];
+  const list = [{ jsonrpc: '2.0', id: 1, method: 'tools/list' }];
+  const names = (r: { out: unknown[] }) => ((r.out[0] as any).result.tools as { name: string }[]).map((t) => t.name);
+
+  it('proxies a run to its own endpoint only (approve + Reminders), and the CoS to the full set', async () => {
+    mcp.writeConfig();
+    mcp.writeRunConfig('R1');
+    const run = issueGrant(paths, { kind: 'run', runId: 'R1' });
+    const cos = issueGrant(paths, { kind: 'cos' });
+    const r = await bridge(scope('run:R1'), run.value, [...list, { jsonrpc: '2.0', method: 'notifications/initialized' }]);
+    expect(r.code).toBe(0);
+    expect(r.out).toHaveLength(1); // notifications get no reply
+    expect(names(r).sort()).toEqual(['add_focus_block', 'add_reminder', 'approve', 'complete_reminder', 'list_reminders', 'remove_reminder', 'update_reminder']);
+    expect(names(r)).not.toContain('list_projects');
+    const init = await bridge(scope('run:R1'), run.value, [{ jsonrpc: '2.0', id: 0, method: 'initialize', params: { protocolVersion: '2025-11-25' } }]);
+    expect((init.out[0] as any).result.instructions).not.toMatch(/dispatch/);
+
+    const c = await bridge(scope('cos'), cos.value, [...list, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }]);
+    expect(names(c)).toContain('dispatch');
+    expect(JSON.parse((c.out[1] as any).result.content[0].text)[0].id).toBe('api');
+  });
+
+  it("refuses a selector this launch has no grant for: a task can't pick the CoS by editing its config", async () => {
+    mcp.writeConfig();
+    mcp.writeRunConfig('R1');
+    const run = issueGrant(paths, { kind: 'run', runId: 'R1' });
+    issueGrant(paths, { kind: 'cos' });
+    const asCos = await bridge(scope('cos'), run.value, list);
+    expect(asCos.code).toBe(1);
+    expect(asCos.out).toEqual([]);
+    expect(asCos.err).toMatch(/no grant for "cos"/);
+
+    expect((await bridge(scope('run:R2'), run.value, list)).code).toBe(1); // another run
+    expect((await bridge(scope('run:R1'), undefined, list)).code).toBe(1); // no grant at all
+    expect((await bridge(scope('run:R1'), 'guess', list)).code).toBe(1);
+    // Path tricks in the selector are not scopes at all.
+    expect((await bridge(scope('run:../../cos/mcp'), run.value, list)).err).toMatch(/isn't a scope/);
+
+    run.release();
+    expect((await bridge(scope('run:R1'), run.value, list)).code).toBe(1); // the run ended
+  });
+
+  it("a run's bridge won't forward to anything but that run's endpoint", async () => {
+    const run = issueGrant(paths, { kind: 'run', runId: 'R1' });
+    const file = mcp.writeRunConfig('R1').configFile;
+    fs.copyFileSync(mcp.writeConfig(), file); // the run's config swapped for the CoS's
+    const r = await bridge(scope('run:R1'), run.value, list);
+    expect((r.out[0] as any).error.message).toMatch(/other than its own endpoint/);
+  });
+
+  it("fails fast when Meta-Harness isn't running, instead of hanging Cursor", async () => {
+    const cos = issueGrant(paths, { kind: 'cos' });
+    const noConfig = await bridge(scope('cos'), cos.value, list);
+    expect(noConfig.code).toBe(1);
+    expect(noConfig.err).toMatch(/isn't running/);
+
+    mcp.writeConfig();
+    mcp.close(); // config left behind by a stopped harness
+    const t0 = Date.now();
+    const down = await bridge(scope('cos'), cos.value, list);
+    expect(down.code).toBe(0);
+    expect(down.out[0]).toMatchObject({ jsonrpc: '2.0', id: 1, error: { code: -32000, message: expect.stringMatching(/isn't reachable: it isn't running/) } });
+    expect(Date.now() - t0).toBeLessThan(5000);
   });
 });

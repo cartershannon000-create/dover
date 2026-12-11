@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { HarnessEventBody } from '../core/types';
+import { CursorMcpInstall, installCursorMcp } from './cursorMcp';
 import { LineParser, ProcessSpec, resolveBinary, runCapture, runProcess } from './process';
 import { AdapterSettings, AgentAdapter, AgentRun, DetectResult, StartOpts } from './types';
 
@@ -14,10 +15,21 @@ function toolKind(toolCall: Record<string, any>): { kind: string; body: Record<s
   return key ? { kind: key.slice(0, -'ToolCall'.length), body: toolCall[key] ?? {} } : undefined;
 }
 
+/**
+ * The name shown for a call. An MCP call (`mcpToolCall`, WP-28) becomes `mcp__<server>__<tool>`,
+ * the name Claude uses, so the Meta-Harness tools read the same whichever CLI called them.
+ */
+function toolName(kind: string, args: Record<string, any> = {}): string {
+  if (kind === 'mcp' && args.toolName) return `mcp__${args.providerIdentifier ?? args.serverIdentifier ?? 'mcp'}__${args.toolName}`;
+  return kind;
+}
+
 /** The input worth keeping. Shell args carry Cursor's own parse of the command; keep what a person reads. */
 function toolInput(kind: string, args: Record<string, any> = {}): unknown {
   if (kind === 'shell') return { command: args.command, description: args.description, workingDirectory: args.workingDirectory || undefined };
   if (kind === 'edit') return { path: args.path };
+  if (kind === 'mcp') return args.args ?? {};
+  if (kind === 'getMcpTools') return { server: args.server, tool: args.toolName, pattern: args.pattern };
   return args;
 }
 
@@ -33,6 +45,11 @@ function toolOutcome(kind: string, result: Record<string, any> | undefined): { o
     if (kind === 'shell') out = s.interleavedOutput ?? [s.stdout, s.stderr].filter(Boolean).join('\n');
     else if (kind === 'read') out = s.content;
     else if (kind === 'edit') out = s.diffString ?? s.message;
+    else if (kind === 'mcp') {
+      // {content:[{text:{text}}], isError} (WP-28 fixtures)
+      out = (s.content ?? []).map((c: any) => (typeof c?.text === 'string' ? c.text : c?.text?.text ?? '')).join('\n');
+      if (s.isError) return { ok: false, output: String(out).slice(0, MAX_TOOL_OUTPUT) };
+    } else if (kind === 'getMcpTools') out = s.content;
     else out = JSON.stringify(s);
     return { ok: true, output: out === undefined ? undefined : String(out).slice(0, MAX_TOOL_OUTPUT) };
   }
@@ -111,7 +128,7 @@ export class CursorParser implements LineParser {
     const out: HarnessEventBody[] = [];
     if (!this.called.has(id)) {
       this.called.add(id);
-      out.push({ t: 'tool_call', id, name: tk.kind, input: toolInput(tk.kind, tk.body.args) });
+      out.push({ t: 'tool_call', id, name: toolName(tk.kind, tk.body.args), input: toolInput(tk.kind, tk.body.args) });
     }
     if (o.subtype === 'completed' && !this.finished.has(id)) {
       this.finished.add(id);
@@ -163,11 +180,12 @@ export class CursorAdapter implements AgentAdapter {
   readonly kind = 'cursor' as const;
   readonly label = 'Cursor Agent';
   /**
-   * Verified: headless turns, tool calls, resume. Not proven: MCP (Cursor reads only its own
-   * mcp.json; no flag adds a config file), permission routing (without --force shell commands are
-   * rejected outright, never asked about) and multi-turn stdin.
+   * Verified: headless turns, tool calls, resume (WP-05); the Meta-Harness tools through a
+   * per-run .cursor/mcp.json and the stdio bridge (WP-28, D36). Not proven: permission routing
+   * (Cursor has no permission-prompt tool: without --force shell commands are rejected outright,
+   * never asked about) and multi-turn stdin.
    */
-  readonly capabilities = { mcp: false, permissionRouting: false, multiTurnStdin: false, resume: true, verified: true };
+  readonly capabilities = { mcp: true, permissionRouting: false, multiTurnStdin: false, resume: true, verified: true };
 
   constructor(private readonly settings: () => AdapterSettings) {}
 
@@ -227,11 +245,53 @@ export class CursorAdapter implements AgentAdapter {
   }
 
   start(opts: StartOpts): AgentRun {
-    return withHints(runProcess(this.startSpec(opts), new CursorParser()));
+    return this.launch(opts, (env) => ({ ...this.startSpec(opts), env }));
   }
 
   resume(sessionId: string, opts: StartOpts): AgentRun {
-    return withHints(runProcess(this.resumeSpec(sessionId, opts), new CursorParser()));
+    return this.launch(opts, (env) => ({ ...this.resumeSpec(sessionId, opts), env }));
+  }
+
+  /**
+   * With `scopedBridge`, first give the run's folder the Meta-Harness tools (cursorMcp.ts), then
+   * run, then put the folder back however the run ends: done, failed, or killed.
+   */
+  private launch(opts: StartOpts, spec: (env: Record<string, string>) => ProcessSpec): AgentRun {
+    const bridge = opts.toolless || this.settings().useWsl ? undefined : opts.scopedBridge;
+    if (!bridge) return withHints(runProcess(spec({}), new CursorParser()));
+    const bin = this.bin();
+    let inner: AgentRun | undefined;
+    let killed = false;
+    async function* events(): AsyncIterable<HarnessEventBody> {
+      let tools: CursorMcpInstall | undefined;
+      try {
+        // ask/plan runs don't pass --force, so Cursor would reject the tools' calls unless allowed.
+        tools = await installCursorMcp(opts.cwd, bridge!, { bin, allowTools: opts.permissionProfile !== 'auto' });
+      } catch (err) {
+        yield { t: 'text', role: 'system', text: `Couldn't give Cursor the Meta-Harness tools: ${(err as Error).message}` };
+      }
+      try {
+        for (const note of tools?.notes ?? []) yield { t: 'text', role: 'system', text: note };
+        if (killed) {
+          yield { t: 'turn_end', reason: 'interrupted' };
+          return;
+        }
+        inner = withHints(runProcess(spec(tools?.env ?? {}), new CursorParser()));
+        yield* inner.events;
+      } finally {
+        tools?.cleanup();
+      }
+    }
+    return {
+      events: events(),
+      kill: () => {
+        killed = true;
+        inner?.kill();
+      },
+      get pid() {
+        return inner?.pid;
+      },
+    };
   }
 
   async terminalCommand(sessionId: string) {

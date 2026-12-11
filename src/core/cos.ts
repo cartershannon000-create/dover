@@ -44,6 +44,8 @@ export interface CosDeps {
   mcpConfigFile: () => string | undefined;
   /** stdio bridge for CLIs that need a command (Codex). */
   mcpBridge?: () => StartOpts['mcpBridge'];
+  /** The same, for CLIs that read it from a file in the folder they run in (Cursor, D36). */
+  scopedBridge?: () => StartOpts['scopedBridge'];
   /** The registered projects' folders: the Chief of Staff can read and work in all of them. */
   projectDirs?: () => string[];
   log?: (m: string) => void;
@@ -185,7 +187,7 @@ export class ChiefOfStaff extends EventEmitter {
     const { agent, model, name } = this.deps.settings();
     const adapter = this.deps.adapters[agent];
     if (!adapter?.capabilities.verified) throw new Error(`${adapter?.label ?? agent} can't be the Chief of Staff yet: its adapter isn't verified.`);
-    if (!adapter.capabilities.mcp) throw new Error(`${adapter.label} can't be the Chief of Staff yet: Meta-Harness can't give it its tools. Pick Claude Code or Codex in Settings.`);
+    if (!adapter.capabilities.mcp) throw new Error(`${adapter.label} can't be the Chief of Staff yet: Meta-Harness can't give it its tools. Pick Claude Code, Codex or Cursor Agent in Settings.`);
     const mcpConfigFile = this.deps.mcpConfigFile();
     if (!mcpConfigFile) throw new Error("Meta-Harness's tool server isn't running, so the Chief of Staff can't see your projects.");
 
@@ -215,6 +217,7 @@ export class ChiefOfStaff extends EventEmitter {
       permissionProfile: 'auto',
       mcpConfigFile,
       mcpBridge: this.deps.mcpBridge?.(),
+      scopedBridge: this.deps.scopedBridge?.(),
       writableDirs: this.deps.projectDirs?.() ?? [],
       tmpDir: path.join(this.deps.paths.tmpDir, 'cos'),
     };

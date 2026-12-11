@@ -81,7 +81,7 @@ To check arguments without starting a CLI, the adapters now expose `startSpec` a
 - A bad `--model` and a signed-out CLI stream nothing. They print to stderr and exit 1, so `runProcess` reports them; the adapter adds a "run `cursor-agent login`" hint. An unknown `--resume` id isn't an error: Cursor starts a new chat under that id.
 - `cursor-agent status` exits 0 signed in or out, so `detect()` reads `status --format json` → `isAuthenticated`.
 - Permissions: "auto" adds `--force`. "ask" leaves it off, and Cursor then rejects every shell command without asking; file edits still go through. So `permissionRouting` is false.
-- Cursor has no flag for an MCP config file, so `mcp` is false and the Chief of Staff refuses to run on Cursor. There's no system-prompt flag either, so the handoff is prepended to the first prompt (as for Codex). The summarizer uses `--mode ask` (read-only), not "no tools".
+- Cursor has no flag for an MCP config file, so `mcp` was false and the Chief of Staff refused to run on Cursor. *Since WP-28:* Cursor runs get the tools through a per-run `.cursor/mcp.json` and the stdio bridge, `mcp` is true, and the Chief of Staff runs on Cursor. There's no system-prompt flag either, so the handoff is prepended to the first prompt (as for Codex). The summarizer uses `--mode ask` (read-only), not "no tools".
 - Native transcript: `~/.cursor/projects/<cwd slug>/agent-transcripts/<id>/<id>.jsonl`. The slug isn't documented, so the adapter searches for it.
 
 Fixtures: `cursor-turn1.jsonl` (read, edit and shell calls, with a reconnect), `cursor-resume.jsonl` (resumed via stdin, with a missing file and a failing command), `cursor-shell-rejected.jsonl` (no `--force`), and `cursor-model-error.capture.json` / `cursor-logged-out.capture.json` (stdout, stderr and exit code, replayed through `runProcess` by the contract suite). `MH_SMOKE=1 npx vitest run test/smoke.cursor.test.ts` passed: worktree → commit on the branch → resume → native copy → merge, in 29 s. Not verified: MCP, permission routing, multi-turn stdin, `--approve-mcps`, Windows.
@@ -407,3 +407,31 @@ Tests: launch-flag cases in `test/adapterContract.test.ts`, and `test/cos.test.t
 - Recheck spacing at 340 px, 900 px and 1400 px, and the empty and connecting states.
 
 **Done when:** preview renders before and after are in the PR, and nothing else in the tab changes.
+
+## WP-28 Give Cursor runs the harness tools via a per-run MCP bridge · Done
+
+**Build:** let Cursor Agent runs use the Meta-Harness MCP tools the way Claude runs do, so the Chief of Staff can run on Cursor and Cursor task runs get the run endpoint (approve + Reminders). cursor-agent has no `--mcp-config`; it reads only `.cursor/mcp.json` (project) or `~/.cursor/mcp.json` (global). Never write the global file, never pass `--approve-mcps`, no token or URL in a file the agent can see, keep the CoS/task tool split, keep `.cursor/` out of git and never clobber a repo's own file.
+
+**As built (D36):** `src/adapters/cursorMcp.ts`, `src/core/bridgeGrant.ts`, `src/daemon/mcpBridge.ts` (scoped mode), wired in `src/daemon/main.ts`, `cos.ts`, `supervisor.ts`. For each Cursor turn with tools (not the summarizer):
+1. A `metaharness` entry goes into the run folder's `.cursor/mcp.json` (the task's worktree, or `~/MetaHarness/cos/` for the Chief of Staff): `<VS Code's node> dist/mcp-bridge.js --home <home> --scope run:<runId>|cos`, env `{ELECTRON_RUN_AS_NODE: "1", MH_BRIDGE_GRANT: "${env:MH_BRIDGE_GRANT}"}`. No token, no URL.
+2. The harness makes a **grant** (random, per launch) for that scope, writes it to `<home>/tmp/bridge/<scope>.grant` (0600) and passes it to cursor-agent as `MH_BRIDGE_GRANT`. Cursor fills it into the bridge's env. The bridge refuses (stderr, exit 1) unless the grant matches the scope's file; a run's bridge also refuses a config whose URL isn't `/mcp/run/<its id>`. It then forwards to the URL+token in the existing 0600 config (`cos/mcp.json`, or `tmp/approvals/<runId>.json`).
+3. Runs without `--force` ("ask" projects) also get `.cursor/cli.json` `{"permissions":{"allow":["Mcp(metaharness:*)"],"deny":[]}}`, since Cursor rejects MCP calls that aren't allowed.
+4. `cursor-agent mcp enable metaharness` in that folder, with the grant in its env, approves only that server, as configured for this launch.
+5. When the process ends (done, failed, cancelled), both files are put back exactly as they were (or removed, with `.cursor/` if Meta-Harness created it) and the grant is deleted. Agent edits made during the run are kept; only the `metaharness` entry / allow token is taken out. What to restore is also kept in `<home>/tmp/cursor-mcp/` (0600), so a crash is undone before the folder's next run and when the daemon starts.
+- A **tracked** `.cursor/mcp.json` is never changed (the change could be committed): the run goes ahead without Meta-Harness tools and a system line says so. An untracked one is merged and restored. A tracked `cli.json` is left alone too (tools then work only with `--force`). Both paths are added to `.git/info/exclude` (shared by the repo's worktrees, like `.metaharness/`).
+- Run endpoints now send their own `initialize` instructions (Reminders only), so tasks aren't told about `dispatch`/`create_packet`.
+- `capabilities.mcp` is **true**. `permissionRouting` stays **false**: Cursor has no permission-prompt tool, so the `approve` tool, though offered in "ask" projects, gates nothing (Cursor's hooks might; not tried).
+
+**Verified with real runs** (cursor-agent 2026.12.10, macOS; scratch home and repos, the real McpServer, Supervisor, ChiefOfStaff and CursorAdapter):
+- Unapproved project servers are not loaded headless (`not loaded (needs approval)`; the model had no such tool). `mcp enable <name>` writes `metaharness-<hash>` to `~/.cursor/projects/<folder slug>/mcp-approvals.json`; no trust needed; ~1.5 s. The hash covers command, args and env **after** `${env:}` interpolation: edit the entry, or launch with another grant, and it needs approval again.
+- The MCP process gets only HOME, LOGNAME, PATH, SHELL, USER, TMPDIR (+2) and the entry's env, so the grant has to go through `${env:}`, not inheritance.
+- Without `--force` an approved server's calls are `rejected`; `--force` or the `cli.json` allow entry lets them through. A `cli.json` lacking `deny` makes cursor-agent exit.
+- CoS turn on Cursor: `list_projects` through the bridge returned the three registered projects (`cursor-mcp-cos-list-projects.jsonl`); `cos/.cursor` gone afterwards.
+- Task runs: "auto" project saw only the 6 Reminders tools; "ask" project saw `approve` + Reminders, `list_reminders` succeeded without `--force`; `list_projects` and `dispatch` were "not found" (`cursor-mcp-run-tools.jsonl`, `cursor-mcp-run-ask-tools.jsonl`). Afterwards no `.cursor/` and `git status --porcelain --ignored` empty; mid-run `git status` was clean too.
+- Cancelled mid-turn: `turn_end interrupted`, `.cursor/` removed, git clean, grant gone.
+- A pre-existing untracked `cos/.cursor/mcp.json` with another server: only `metaharness` was approved and loaded; the file was byte-identical afterwards.
+- Tamper: a task's config edited to `--scope cos` → `needs approval`; approved by the task itself → the bridge exits ("no grant for cos"). Harness stopped → `Meta-Harness isn't reachable: it isn't running` in ~2 s; no config → exit 1 with a message.
+Recorded in `test/fixtures/cursor-mcp-bridge.capture.json`. Tests: `test/cursorMcp.test.ts`, the scoped-bridge block in `test/mcp.test.ts`, Cursor cases in `test/adapterContract.test.ts`.
+
+**Limits:** these guards stop a task that can only edit files. A task with shell access runs as the same user and could read the 0600 files itself; that was already true of `cos/mcp.json`. Not verified: Windows, WSL mode (tools are skipped there), resume with a different grant (each launch is approved afresh, which works).
+

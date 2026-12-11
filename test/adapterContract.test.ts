@@ -38,7 +38,7 @@ const ADAPTERS: Contract[] = [
   {
     name: 'Cursor Agent',
     parser: () => new CursorParser(),
-    turns: ['cursor-turn1.jsonl', 'cursor-resume.jsonl', 'cursor-shell-rejected.jsonl'],
+    turns: ['cursor-turn1.jsonl', 'cursor-resume.jsonl', 'cursor-shell-rejected.jsonl', 'cursor-mcp-cos-list-projects.jsonl', 'cursor-mcp-run-tools.jsonl', 'cursor-mcp-run-ask-tools.jsonl'],
     errorTurns: [],
     exitErrors: ['cursor-model-error.capture.json', 'cursor-logged-out.capture.json'],
     wrap: withHints,
@@ -249,5 +249,33 @@ describe('Cursor Agent', () => {
 
   it('resumes into the same chat for terminal mode', async () => {
     expect((await cursor.terminalCommand('S-1')).args).toEqual(['--resume', 'S-1']);
+  });
+
+  // WP-28: real runs through the per-run .cursor/mcp.json and the scoped bridge.
+  it('a Chief of Staff turn calls list_projects through the bridge and gets the projects back', () => {
+    const evs = parse('cursor-mcp-cos-list-projects.jsonl');
+    expect(evs.filter((e) => e.t === 'tool_call').map((e) => e.t === 'tool_call' && e.name)).toEqual(['getMcpTools', 'mcp__metaharness__list_projects']);
+    const listed = evs.find((e) => e.t === 'tool_result' && e.id === 'toolu_014TeiqHVwpWBsx2NzikT1XB');
+    expect(listed && listed.t === 'tool_result' && listed.ok).toBe(true);
+    expect(JSON.parse((listed as { output: string }).output).map((p: { id: string }) => p.id)).toEqual(['alpha-api', 'beta-web', 'gamma-own-cursor']);
+    expect(evs).toContainEqual({ t: 'text', role: 'assistant', text: 'alpha-api, beta-web, gamma-own-cursor' });
+    expect(cursor.capabilities.mcp).toBe(true);
+  });
+
+  it("a task run's server has the Reminders (and approve in ask projects), never the Chief of Staff's tools", () => {
+    const tools = (file: string) => {
+      const look = parse(file).find((e) => e.t === 'tool_result' && e.output?.includes('"namespace":"metaharness"'));
+      return (JSON.parse((look as { output: string }).output).tools as { tool: string }[]).map((t) => t.tool).sort();
+    };
+    const reminders = ['add_focus_block', 'add_reminder', 'complete_reminder', 'list_reminders', 'remove_reminder', 'update_reminder'];
+    expect(tools('cursor-mcp-run-tools.jsonl')).toEqual(reminders);
+    expect(tools('cursor-mcp-run-ask-tools.jsonl')).toEqual(['approve', ...reminders].sort());
+    // Asked to call them anyway, Cursor has no such tool.
+    expect(parse('cursor-mcp-run-tools.jsonl')).toContainEqual(expect.objectContaining({ t: 'tool_result', id: 'toolu_01NqiU2vdo1Cgzc9Ut72rmpN', ok: false }));
+    const ask = parse('cursor-mcp-run-ask-tools.jsonl');
+    expect(ask).toContainEqual(expect.objectContaining({ t: 'tool_call', name: 'mcp__metaharness__dispatch' }));
+    expect(ask).toContainEqual(expect.objectContaining({ t: 'tool_result', id: 'toolu_01KCEP7GUBscksWRNNUq5DBt', ok: false }));
+    // In an ask project (no --force) the allowed list_reminders call went through.
+    expect(ask).toContainEqual(expect.objectContaining({ t: 'tool_result', id: 'toolu_01Xh7DfsNF77fGiQagXXFTn2', ok: true }));
   });
 });

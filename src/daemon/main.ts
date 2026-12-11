@@ -1,5 +1,8 @@
 import * as path from 'path';
 import { createAdapters } from '../adapters';
+import { recoverCursorMcp } from '../adapters/cursorMcp';
+import type { ScopedBridge } from '../adapters/types';
+import { BridgeScope, issueGrant, scopeText } from '../core/bridgeGrant';
 import { ensureDir, watchFile } from '../core/fsutil';
 import { SupervisorLock } from '../core/lock';
 import { HarnessPaths } from '../core/paths';
@@ -49,6 +52,17 @@ async function main(): Promise<void> {
   // Set once the MCP server is up; "ask" projects route permission prompts through it (§4.6).
   let mcpForApprovals: McpServer | undefined;
   const bridgeFor = (configFile: string) => ({ command: process.execPath, args: [path.join(__dirname, 'mcp-bridge.js'), '--config', configFile], env: { ELECTRON_RUN_AS_NODE: '1' } });
+  // Cursor (D36): the launch line goes in the run's own .cursor/mcp.json, so it names only a scope;
+  // the bridge checks the scope against the grant this launch was given.
+  const cursorStateDir = path.join(paths.tmpDir, 'cursor-mcp');
+  recoverCursorMcp(cursorStateDir); // put back any .cursor files a crashed daemon left
+  const scopedBridgeFor = (scope: BridgeScope): ScopedBridge => ({
+    command: process.execPath,
+    args: [path.join(__dirname, 'mcp-bridge.js'), '--home', paths.home, '--scope', scopeText(scope)],
+    env: { ELECTRON_RUN_AS_NODE: '1' },
+    grant: () => issueGrant(paths, scope),
+    stateDir: cursorStateDir,
+  });
   const sup = new Supervisor({
     paths,
     registry,
@@ -59,7 +73,7 @@ async function main(): Promise<void> {
     log,
     runTools: (runId) => {
       const c = mcpForApprovals?.writeRunConfig(runId);
-      return c && { ...c, bridge: bridgeFor(c.configFile) };
+      return c && { ...c, bridge: bridgeFor(c.configFile), scopedBridge: scopedBridgeFor({ kind: 'run', runId }) };
     },
   });
 
@@ -86,6 +100,7 @@ async function main(): Promise<void> {
     settings: () => ({ agent: settings.cos?.agent ?? 'claude', model: settings.cos?.model || undefined, name: settings.cos?.name, actOnUpdates: settings.cos?.actOnUpdates }),
     mcpConfigFile: () => mcpConfig,
     mcpBridge: () => (mcpConfig ? bridgeFor(mcpConfig) : undefined),
+    scopedBridge: () => (mcpConfig ? scopedBridgeFor({ kind: 'cos' }) : undefined),
     projectDirs: () => registry.list().map((p) => p.repoPath),
     log,
   });

@@ -1,0 +1,48 @@
+{
+  "recorded": "2026-12-11, cursor-agent 2026.12.10 (WP-28). Each line is a real run; paths scrubbed.",
+  "midRunMcpJson": {
+    "mcpServers": {
+      "metaharness": {
+        "command": "<node>",
+        "args": [
+          "<harness>/dist/mcp-bridge.js",
+          "--home",
+          "/home/u/MetaHarness",
+          "--scope",
+          "run:464ecefa-fe64-4745-a9f9-e9f2e9eadddc"
+        ],
+        "env": {
+          "ELECTRON_RUN_AS_NODE": "1",
+          "MH_BRIDGE_GRANT": "${env:MH_BRIDGE_GRANT}"
+        }
+      }
+    }
+  },
+  "cancelledRun": [
+    "MID-RUN git status: []",
+    "{\"t\":\"turn_end\",\"reason\":\"interrupted\",\"ts\":\"2026-12-11T20:00:46.877Z\",\"seq\":4}",
+    "STATUS cancelled",
+    "DOT-CURSOR: null",
+    "GIT STATUS: []",
+    "GRANTS LEFT: []"
+  ],
+  "approvals": {
+    "unapprovedHeadless": "project .cursor/mcp.json server not loaded: `mcp list` says `metaharness: not loaded (needs approval)`; a -p turn has no such tools (model answered NO_TOOL)",
+    "enable": "`cursor-agent mcp enable metaharness` in the folder writes [\"metaharness-<16 hex>\"] to ~/.cursor/projects/<folder slug>/mcp-approvals.json (0600); no workspace trust needed; ~1.5 s",
+    "hashCovers": "changing args or env of the entry -> `not loaded (needs approval)` again; restoring them -> `ready`",
+    "envInterpolation": "env value \"${env:MH_BRIDGE_GRANT}\" is filled from cursor-agent's own environment; the approval hash is over the filled-in value (enabled with grant A: ready with A, needs approval with B)",
+    "serverEnv": "the MCP process gets only HOME LOGNAME PATH SHELL USER TMPDIR NODE_DISABLE_COMPILE_CACHE __CF_USER_TEXT_ENCODING plus the entry's env; other variables of cursor-agent's environment are not passed",
+    "serverCwd": "the MCP process runs in the workspace folder",
+    "toolCallsWithoutForce": "without --force an approved server's tool calls end `rejected: User rejected MCP: metaharness-<tool>`; with --force, or with .cursor/cli.json {permissions:{allow:[\"Mcp(metaharness:*)\"],deny:[]}}, they succeed",
+    "cliJsonStrict": "a .cursor/cli.json whose permissions lack `deny` makes cursor-agent exit: `Invalid project config ... expected array`",
+    "usersOwnServer": "with a pre-existing untracked .cursor/mcp.json holding another server, only metaharness was approved and loaded (the model listed SERVERS=metaharness); the file was byte-identical afterwards (same sha1)"
+  },
+  "tamper": [
+    "1 run scope, run grant, approved -> ✓ Enabled and approved MCP server: metaharness | Tools for metaharness (7): - add_focus_block (title, start, end, project) - add_reminder (text, due, project) - approve (tool_name, input, tool_use_id) - complete_reminder (id, done) - list_reminders (include_done, project) - remove_reminder (id) - update_reminder (id, text, due, project)",
+    "2 edited to cos, not re-approved -> metaharness: not loaded (needs approval)",
+    "3 edited to cos, task approves it itself -> ✓ Enabled and approved MCP server: metaharness | EXIT 1: Failed to list tools: Failed to load MCP 'metaharness': MCP error -32000: Connection closed; stderr: Meta-Harness bridge: this launch has no grant for \"cos\". Only Meta-Harness starts this bridge, for the run it was set up for. ",
+    "4 control: cos scope with the real CoS grant -> ✓ Enabled and approved MCP server: metaharness | Tools for metaharness (17): - add_focus_block (title, start, end, project) - add_project (folder, name, agent, finish_mode) - add_reminder (text, due, project) - ask_task (run_id, message, wait_second",
+    "5 server stopped (config still there) -> EXIT 1: Failed to list tools: Failed to load MCP 'metaharness': MCP error -32000: Meta-Harness isn't reachable: it isn't running  [2041 ms]",
+    "6 no harness config at all -> EXIT 1: Failed to list tools: Failed to load MCP 'metaharness': MCP error -32000: Connection closed; stderr: Meta-Harness isn't running (no tool server config). Start VS Code with Meta-Harness, then try again.  [2353 ms]"
+  ]
+}

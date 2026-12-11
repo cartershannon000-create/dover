@@ -139,7 +139,7 @@ export class McpServer {
     const msgs = (batch ? body : [body]) as Json[];
     const runId = /^\/mcp\/run\/([^/?]+)/.exec(req.url)?.[1];
     const tools = runId ? this.runTools(decodeURIComponent(runId)) : this.tools;
-    const replies = (await Promise.all(msgs.map((m) => this.rpc(m, tools)))).filter((r): r is Json => r !== undefined);
+    const replies = (await Promise.all(msgs.map((m) => this.rpc(m, tools, !!runId)))).filter((r): r is Json => r !== undefined);
     const headers: Record<string, string> = {};
     if (msgs.some((m) => m.method === 'initialize')) headers['Mcp-Session-Id'] = randomUUID();
     if (!replies.length) return send(202, undefined, headers);
@@ -147,7 +147,7 @@ export class McpServer {
   }
 
   /** One JSON-RPC message; undefined for notifications. */
-  private async rpc(m: Json, tools: Tool[]): Promise<Json | undefined> {
+  private async rpc(m: Json, tools: Tool[], forRun = false): Promise<Json | undefined> {
     const id = m.id as string | number | undefined;
     const reply = (result: unknown) => ({ jsonrpc: '2.0', id, result });
     const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -160,8 +160,10 @@ export class McpServer {
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
-          instructions:
-            'Meta-Harness: plan work as intent packets (create_packet), then start them (dispatch). Each run gets its own git worktree and branch. Check progress with list_runs and get_project_status, and read finished work with read_result. The user\'s Reminders (to-dos, timed reminders, focus blocks) are yours to add to: add_reminder, list_reminders, update_reminder, complete_reminder, add_focus_block.',
+          // A run's endpoint has only the Reminders (and approve): don't advertise the CoS's tools to it.
+          instructions: forRun
+            ? "Meta-Harness, for this task: add_reminder (and list_reminders, update_reminder, complete_reminder, add_focus_block) puts something on the user's Reminders: a decision, a follow-up or a date they should not miss."
+            : 'Meta-Harness: plan work as intent packets (create_packet), then start them (dispatch). Each run gets its own git worktree and branch. Check progress with list_runs and get_project_status, and read finished work with read_result. The user\'s Reminders (to-dos, timed reminders, focus blocks) are yours to add to: add_reminder, list_reminders, update_reminder, complete_reminder, add_focus_block.',
         });
       }
       case 'ping':
