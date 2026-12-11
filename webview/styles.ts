@@ -88,9 +88,39 @@ footer.glass { flex: none; margin: 0 auto 12px; width: calc(100% - 24px); max-wi
 .danger-btn { background: var(--fault); border-color: var(--fault); color: #fff; }
 .cos-intro { margin: 8px 4px; font-size: 13px; line-height: 1.55; }
 .cos-intro p { margin: 0 0 8px; }
-.dispatch { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; margin: 6px 0; border-radius: 14px; font-weight: 400; background: var(--surface); border: none; box-shadow: var(--chip-shadow); }
+.dispatch { cursor: pointer; width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 10px 12px; margin: 6px 0; border-radius: 14px; font-weight: 400; background: var(--surface); border: none; box-shadow: var(--chip-shadow); }
 .dispatch:hover { background: var(--pane-strong); }
-.dispatch-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; max-width: 100%; }
+.dispatch-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; width: 100%; }
+.dispatch .pop { margin-left: auto; opacity: 0; width: 22px; height: 22px; padding: 0; font-size: 12px; }
+.dispatch:hover .pop, .dispatch .pop:focus-visible { opacity: 1; }
+
+/* D34: the Chief of Staff's tasks, its updates, and messages waiting their turn. */
+.strip-row { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.strip-row > .strip-back { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 6px; margin-top: 0; border-radius: 999px; font-size: 11.5px; font-weight: 500; background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--moss); }
+.strip-row > .strip-back .ico.cos { width: 15px; height: 15px; font-size: 8px; border-radius: 4px; }
+.task-strip { flex: 1; min-width: 0; display: flex; gap: 4px; overflow-x: auto; padding: 2px 2px 8px; margin: -2px -2px 0; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.task-strip::-webkit-scrollbar { display: none; }
+.task-strip button { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 210px; padding: 3px 10px 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 450; background: rgba(var(--surface-rgb), 0.7); box-shadow: 0 0 0 1px var(--line); color: var(--moss); }
+.task-strip button:hover { background: var(--surface); box-shadow: 0 0 0 1px var(--line-strong); }
+.task-strip .strip-chip.on { background: var(--surface); box-shadow: 0 0 0 1.5px rgba(var(--ink-rgb), 0.45); }
+.strip-project { font-weight: 550; flex: none; }
+.strip-title { color: var(--lichen); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+.update { margin: 8px 0; padding: 8px 12px 8px; border-radius: 12px; background: rgba(var(--surface-rgb), 0.6); box-shadow: 0 0 0 1px var(--line); }
+.update.bad { box-shadow: 0 0 0 1px rgba(196, 72, 48, 0.35); }
+.update-head { width: 100%; display: flex; align-items: center; gap: 7px; padding: 0; background: transparent; box-shadow: none; font-weight: 400; font-size: 12px; text-align: left; min-width: 0; }
+.update-head:hover { background: transparent; box-shadow: none; }
+.update-head:hover .update-title { color: var(--moss); }
+.update-who { font-weight: 600; color: var(--moss); flex: none; }
+.update-title { color: var(--lichen); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.update-what { flex: none; color: var(--lichen); font-size: 11.5px; }
+.update-go { flex: none; color: var(--faint); }
+.update-body { margin-top: 4px; font-size: 13px; }
+.update-body .md { font-size: 13px; line-height: 1.6; }
+.update-body.clamped { max-height: 8.6em; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent); mask-image: linear-gradient(180deg, #000 60%, transparent); }
+.update-more { margin: 2px 0 0 -6px; font-size: 11.5px; }
+.msg.user.queued { opacity: 0.6; border: 1px dashed var(--line-strong); background: transparent; }
+.queued-tag { display: block; margin-top: 2px; font-size: 10.5px; color: var(--lichen); }
 .dispatch-top strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dispatch-meta { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--lichen); }
 .history-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; }

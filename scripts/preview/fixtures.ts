@@ -3,7 +3,7 @@
 
 import type { ProjectOverview } from '../../src/core/projectInfo';
 import type { HarnessEvent, HarnessEventBody, RunRecord, RunStatus } from '../../src/core/types';
-import type { RunChoice, ToWebview } from '../../src/ui/chatPanel';
+import type { CosRun, RunChoice, ToWebview } from '../../src/ui/chatPanel';
 import type { RemindersSnapshot, ToReminders } from '../../src/ui/remindersView';
 import type { AgentInfo, ToWorkspace, WorkspaceSnapshot } from '../../src/ui/workspaceView';
 
@@ -33,6 +33,8 @@ export interface Scenario {
   size?: 'small' | 'medium' | 'large';
   /** body[data-cos-name]. */
   cosName?: string;
+  /** Chat messages answered with these (e.g. `select` → the task's `init`), to follow a click. */
+  replies?: Record<string, ToWebview[]>;
   /** body[data-speak]: voice mode on. */
   speak?: boolean;
 }
@@ -258,6 +260,53 @@ const COS: ToWebview = {
   autoModel: 'haiku',
 };
 
+// D34: the tasks moved on while the user kept talking; a question passed to one came back.
+const COS_RUNS_LATER: CosRun[] = [
+  { runId: 'a', packetId: '0007', title: 'Fix token refresh race', project: 'api-core', agent: 'claude', status: 'review' },
+  { runId: 'f', packetId: '0013', title: 'Dark mode tokens', project: 'billing-web', agent: 'codex', status: 'running' },
+  { runId: 'g', packetId: '0003', title: 'Changelog for 2.4', project: 'docs-site', agent: 'claude', status: 'awaiting_approval' },
+];
+const cosState = (COS as Extract<ToWebview, { type: 'cos' }>).state;
+const COS_UPDATES: ToWebview = {
+  ...(COS as Extract<ToWebview, { type: 'cos' }>),
+  runs: COS_RUNS_LATER,
+  state: {
+    ...cosState,
+    events: [
+      ...cosState.events,
+      cosEv(12, { t: 'text', role: 'user', text: 'While those run, start a changelog for 2.4 in docs-site.' }),
+      cosEv(13, { t: 'tool_call', id: 'c6', name: 'mcp__metaharness__create_packet', input: { project: 'docs-site', title: 'Changelog for 2.4' } }),
+      cosEv(14, { t: 'tool_result', id: 'c6', ok: true, output: '{"packet_id":"docs-site/0003"}' }),
+      cosEv(15, { t: 'tool_call', id: 'c7', name: 'mcp__metaharness__dispatch', input: { packet_id: 'docs-site/0003' } }),
+      cosEv(16, { t: 'tool_result', id: 'c7', ok: true, output: '{"run_id":"g","state":"starting"}' }),
+      cosEv(17, { t: 'text', role: 'assistant', text: 'Started **docs-site/0003**: a changelog for 2.4 from the merged PRs since 2.3.' }),
+      cosEv(18, {
+        t: 'update',
+        runId: 'a',
+        project: 'api-core',
+        packetId: '0007',
+        title: 'Fix token refresh race',
+        status: 'review',
+        text: 'Refresh is now **single-flight**: concurrent callers share one in-flight request, cleared in `finally` so a failure can be retried.\n\n- `AuthSession.refresh()` keeps the promise\n- the HTTP client awaits it before retrying\n- removed the retry loop in `client.ts` that caused the race\n\nAdded `auth.refresh.concurrent`; all 212 tests pass. Ready for review.',
+      }),
+      cosEv(19, { t: 'update', runId: 'g', project: 'docs-site', packetId: '0003', title: 'Changelog for 2.4', status: 'awaiting_approval', text: 'Wants to run `gh pr list --state merged --limit 50`.' }),
+      cosEv(20, { t: 'text', role: 'user', text: 'Did 0007 touch the public API?' }),
+      cosEv(21, { t: 'tool_call', id: 'c8', name: 'mcp__metaharness__ask_task', input: { run_id: 'a', message: 'Did your change touch the public API?' } }),
+      cosEv(22, { t: 'tool_result', id: 'c8', ok: true, output: '{"run_id":"a","state":"review","reply":"No. Only AuthSession internals changed."}' }),
+      cosEv(23, { t: 'update', runId: 'a', project: 'api-core', packetId: '0007', title: 'Fix token refresh race', status: 'review', answer: true, text: 'No. Only `AuthSession` internals changed; its exported methods and types are the same.' }),
+      cosEv(24, { t: 'text', role: 'assistant', text: "No: 0007 only changed `AuthSession`'s internals, per its agent. The exported API is unchanged." }),
+    ],
+  },
+};
+const COS_QUEUED: ToWebview = {
+  ...(COS as Extract<ToWebview, { type: 'cos' }>),
+  state: { ...cosState, status: 'running', events: cosState.events.slice(0, 8), queued: 1, pending: ['Also start a changelog for 2.4 in docs-site'] },
+};
+const openFromCos: Record<string, ToWebview[]> = {
+  select: [{ type: 'init', run: { ...API_RUNS[0], status: 'review' }, events: RICH_EVENTS, projectName: 'api-core', agentLabel: 'Claude Code', readOnly: false, models: MODELS }, { type: 'cosRuns', runs: COS_RUNS_LATER }],
+  showCos: [COS_UPDATES],
+};
+
 const OVERVIEW: ProjectOverview = {
   id: 'p1',
   name: 'api-core',
@@ -363,6 +412,12 @@ export const SCENARIOS: Scenario[] = [
     { name: `theme-${theme}-workspace`, page: 'workspace', surface: 'view', width: 340, height: 900, theme, workspace: ws(WORKSPACE_COS_LIVE) },
     { name: `theme-${theme}-chat`, page: 'chat', surface: 'docked', width: 340, height: 900, theme, chat: richChat },
   ]),
+  { name: 'sidebar-cos-updates', page: 'chat', surface: 'docked', width: 340, height: 1500, chat: [choices, COS_UPDATES] },
+  { name: 'sidebar-cos-queued', page: 'chat', surface: 'docked', width: 340, height: 900, chat: [choices, COS_QUEUED], click: ['.composer textarea'], type: [{ selector: '.composer textarea', text: 'And check billing-web' }] },
+  { name: 'sidebar-cos-open-task', page: 'chat', surface: 'docked', width: 340, height: 900, chat: [choices, COS_UPDATES], replies: openFromCos, click: ['.strip-chip[title^="api-core"]'] },
+  { ...tab('tab-cos-updates', 1400, [choices, COS_UPDATES]), replies: openFromCos },
+  { ...tab('tab-cos-open-task', 1400, [choices, COS_UPDATES]), replies: openFromCos, click: ['.strip-chip[title^="api-core"]'] },
+  { name: 'theme-night-cos-updates', page: 'chat', surface: 'docked', width: 340, height: 1300, theme: 'night', chat: [choices, COS_UPDATES] },
   { name: 'sidebar-cos-voice', page: 'chat', surface: 'docked', width: 340, height: 900, cosName: 'Ada', speak: true, chat: [choices, COS] },
   { name: 'size-large-workspace', page: 'workspace', surface: 'view', width: 340, height: 900, size: 'large', workspace: ws(WORKSPACE) },
   { name: 'connecting-workspace', page: 'workspace', surface: 'view', width: 340, height: 600, workspace: ws({ ...WORKSPACE, agents: null, readOnly: true }) },

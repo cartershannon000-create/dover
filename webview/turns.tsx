@@ -27,7 +27,19 @@ export type Block =
  * block; text after it is the answer. `cardFor` can lift a tool call out as a card shown under
  * the working block (the Chief of Staff's dispatches).
  */
-export function toBlocks(events: HarnessEvent[], opts: { live: boolean; waiting?: boolean; debug?: boolean; cardFor?: (call: ToolCall, result?: ToolResult) => ReactNode | undefined }): Block[] {
+export type TaskUpdateEvent = Extract<HarnessEvent, { t: 'update' }>;
+
+export function toBlocks(
+  events: HarnessEvent[],
+  opts: {
+    live: boolean;
+    waiting?: boolean;
+    debug?: boolean;
+    cardFor?: (call: ToolCall, result?: ToolResult) => ReactNode | undefined;
+    /** The Chief of Staff's task updates (D34), shown in place as cards. */
+    updateCard?: (u: TaskUpdateEvent) => ReactNode;
+  },
+): Block[] {
   const results = new Map<string, ToolResult>();
   for (const e of events) if (e.t === 'tool_result') results.set(e.id, e);
 
@@ -78,6 +90,11 @@ export function toBlocks(events: HarnessEvent[], opts: { live: boolean; waiting?
         case 'turn_end':
           if (e.reason !== 'done') after.push({ kind: 'event', key, ev: e });
           return;
+        case 'update': {
+          const node = opts.updateCard?.(e);
+          if (node) after.push({ kind: 'card', key, node });
+          return;
+        }
         case 'error':
           after.push({ kind: 'event', key, ev: e });
           return;

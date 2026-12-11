@@ -7,10 +7,11 @@ import { listHistory } from '../core/history';
 import { findPacket, parseFrontmatter } from '../core/packets';
 import { HarnessPaths, repoPaths } from '../core/paths';
 import type { ProjectRegistry } from '../core/registry';
+import type { CosRelay } from '../core/cosRelay';
 import type { Supervisor } from '../core/supervisor';
 import type { Todo, TodoStore } from '../core/todos';
 import { resolveDue } from '../core/when';
-import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, RunRecord, RunSource, RunStatus } from '../core/types';
+import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, BETWEEN_TURNS, FinishMode, RunRecord, RunSource, RunStatus, TERMINAL_STATUSES } from '../core/types';
 
 // The Chief of Staff's tools (spec §4.7, D2, D11): an MCP server on 127.0.0.1, streamable HTTP,
 // with a bearer token made fresh each time the background process starts. The CoS sees projects
@@ -45,6 +46,8 @@ export interface McpDeps {
   todos?: TodoStore;
   /** Tell the windows a shared file changed (they reload and redraw). */
   changed?: (what: 'todos' | 'projects') => void;
+  /** The Chief of Staff's line to its tasks (D34): their last replies, and waiting for an answer. */
+  relay?: CosRelay;
   log?: (m: string) => void;
 }
 
@@ -558,6 +561,43 @@ export class McpServer {
           if (file) return fs.readFileSync(file, 'utf8');
           const run = sup.runs(project.id).find((r) => r.packetId === packetId);
           throw new ToolError(run ? `No result yet: the run is ${run.status}.` : `No result for ${project.id}/${packetId}; it hasn't been dispatched.`);
+        },
+      },
+      {
+        name: 'task_status',
+        description:
+          "Where a task is, in brief: its state, the step it's on, and its last reply in its own words. Use it instead of reading the task's files or transcript; the task's own session holds the detail.",
+        inputSchema: { type: 'object', properties: { run_id: str }, required: ['run_id'] },
+        run: async (a) => {
+          const run = sup.get(String(a.run_id ?? ''));
+          if (!run) throw new ToolError(`No run ${String(a.run_id)}. Call list_runs for the ids.`);
+          const { reply, step } = this.deps.relay?.peek(run.runId) ?? {};
+          return { ...this.summary(run), ...(step && ACTIVE_STATUSES.includes(run.status) ? { step } : {}), ...(reply ? { last_reply: reply.length > 3000 ? `${reply.slice(0, 2999)}…` : reply } : {}) };
+        },
+      },
+      {
+        name: 'ask_task',
+        description:
+          "Pass a question or instruction to a task's agent, in its own session, and get its reply. Use it to answer the user's questions about a task (\"what did you change?\", \"why is the test failing?\") or to steer it (\"also update the docs\"). The user sees the message in the task's chat. Waits up to wait_seconds (default 90, max 300) for the reply; if the task takes longer, its reply reaches you later as a task update. Only works between the task's turns; a task that is working says so.",
+        inputSchema: { type: 'object', properties: { run_id: str, message: str, wait_seconds: { type: 'number' } }, required: ['run_id', 'message'] },
+        run: async (a) => {
+          const run = sup.get(String(a.run_id ?? ''));
+          if (!run) throw new ToolError(`No run ${String(a.run_id)}. Call list_runs for the ids.`);
+          const message = String(a.message ?? '').trim();
+          if (!message) throw new ToolError('message is empty.');
+          if (TERMINAL_STATUSES.includes(run.status)) return { run_id: run.runId, state: run.status, rejected: 'This task is closed; its agent can no longer be asked.' };
+          if (!BETWEEN_TURNS.includes(run.status)) {
+            const { step } = this.deps.relay?.peek(run.runId) ?? {};
+            return { run_id: run.runId, state: run.status, rejected: `It's working right now${step ? ` (${step})` : ''}. Ask again when its turn ends; you'll get a task update.` };
+          }
+          if (run.worktreeRemoved) return { run_id: run.runId, state: run.status, rejected: "Its worktree was removed, so it can't continue." };
+          const wait = Math.min(300, Math.max(5, Number(a.wait_seconds) || 90)) * 1000;
+          const answer = this.deps.relay?.waitForTurn(run.runId, wait);
+          sup.send(run.runId, `[From the Chief of Staff] ${message}`);
+          const reply = await answer;
+          const now = sup.get(run.runId) ?? run;
+          if (reply === undefined) return { run_id: run.runId, state: now.status, pending: "Still working on it. Its reply will reach you as a task update; tell the user it's been asked." };
+          return { run_id: run.runId, state: now.status, reply };
         },
       },
       {

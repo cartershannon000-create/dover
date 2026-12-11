@@ -24,6 +24,8 @@ window.acquireVsCodeApi = () => ({
     const { ch, msg } = (app ? raw : { ch: CHANNEL[scenario.page as Exclude<Page, 'app'>], msg: raw }) as { ch: string; msg: { type: string; id?: number } };
     const send = (m: unknown) => setTimeout(() => window.postMessage(app ? { ch, msg: m } : m, '*'), 0);
     if (msg.type === 'req') return send({ type: 'res', id: msg.id, ok: true });
+    const reply = scenario.replies?.[msg.type];
+    if (reply) return reply.forEach(send);
     if (msg.type !== 'ready') return;
     const out = ch === 'workspace' ? scenario.workspace : ch === 'chat' ? scenario.chat : ch === 'reminders' ? scenario.reminders : undefined;
     for (const m of out ?? []) send(m);

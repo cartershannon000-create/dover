@@ -58,6 +58,8 @@ export function stepWords(name: string, input: unknown, output?: string): { text
       list_runs: i.project ? `Checked ${i.project}'s tasks` : 'Checked the tasks',
       read_result: `Read the result of ${i.packet_id ?? 'a task'}`,
       cancel: 'Closed a task',
+      task_status: 'Checked on a task',
+      ask_task: out?.rejected ? `Couldn't ask a task: ${clip(out.rejected, 60)}` : out?.pending ? `Asked a task: ${clip(i.message, 50)} (reply to follow)` : `Asked a task: ${clip(i.message, 50)}`,
       list_reminders: 'Looked at your reminders',
       add_reminder: `Added a reminder: ${clip(i.text, 50)}`,
       update_reminder: 'Changed a reminder',

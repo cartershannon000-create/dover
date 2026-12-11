@@ -238,12 +238,13 @@ export function Composer({
           {(notice || voice?.speaking) && <span className="composer-notice">{notice ?? 'Reading aloud…'}</span>}
           <span className="composer-spacer" />
           {model && <ModelMenu pick={model} disabled={disabled} />}
-          {busy && onStop ? (
+          {/* Busy: Stop, unless there's text to send and sending is allowed (it then waits its turn). */}
+          {busy && onStop && !(canSend && value.trim()) ? (
             <button type="button" className="primary send stop" aria-label="Stop" title="Stop the agent (it keeps its work so far)" onClick={onStop}>
               <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><rect width="10" height="10" rx="2" fill="currentColor" /></svg>
             </button>
           ) : (
-            <button type="button" className="primary send" aria-label="Send" title="Send (Enter) · new line: Shift+Enter" disabled={!canSend || !value.trim()} onClick={send}>
+            <button type="button" className="primary send" aria-label="Send" title={busy ? 'Send when it finishes (Enter) · new line: Shift+Enter' : 'Send (Enter) · new line: Shift+Enter'} disabled={!canSend || !value.trim()} onClick={send}>
               <Icon d="M8 13V3.5M3.75 7.5 8 3.25l4.25 4.25" w={1.8} />
             </button>
           )}

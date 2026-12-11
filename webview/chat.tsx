@@ -7,7 +7,7 @@ import type { HarnessEvent, RunRecord, RunStatus } from '../src/core/types';
 import { channel } from './bridge';
 import { STATUS_LOOK, OUTCOME_WORD } from './glass';
 import { Markdown } from './markdown';
-import { Conversation, harnessTool, toBlocks, type ToolCall, type ToolResult } from './turns';
+import { Conversation, harnessTool, toBlocks, type TaskUpdateEvent, type ToolCall, type ToolResult } from './turns';
 import { Dropdown, type DropGroup } from './menu';
 import { Composer, type Command } from './composer';
 import { useCosName } from './appearance';
@@ -58,12 +58,17 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
   const [projects, setProjects] = useState<Projects>([]);
   const [project, setProject] = useState<ProjectOverview>();
   const [cos, setCos] = useState<CosModel>();
+  // The Chief of Staff's tasks, for the strip, and whether this task was opened from it (D34).
+  const [cosRuns, setCosRuns] = useState<CosRun[]>([]);
+  const [fromCos, setFromCos] = useState(false);
+  const opening = useRef<string>();
   const scroller = useRef<HTMLElement>(null);
   const stick = useRef(true);
 
   useEffect(() => {
     const off = ch.listen((m) => {
       if (m.type === 'cos') {
+        setCosRuns(m.runs);
         setCos({ state: m.state, agentLabel: m.agentLabel, runs: m.runs, readOnly: m.readOnly, model: m.model ?? '', models: m.models ?? [], autoModel: m.autoModel ?? '' });
         setProject(undefined);
         setRun(undefined);
@@ -74,6 +79,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
       } else if (m.type === 'cosState') {
         setCos((c) => (c ? { ...c, state: { ...c.state, ...m.state, events: m.state.day !== c.state.day ? [] : c.state.events } } : c));
       } else if (m.type === 'cosRuns') {
+        setCosRuns(m.runs);
         setCos((c) => (c ? { ...c, runs: m.runs } : c));
       } else if (m.type === 'init') {
         setCos(undefined);
@@ -81,6 +87,8 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
         setEmpty(false);
         setBanner(undefined);
         stick.current = true;
+        setFromCos(opening.current === m.run.runId);
+        opening.current = undefined;
         setRun(m.run);
         setEvents(m.events);
         setMeta({ projectName: m.projectName, agentLabel: m.agentLabel, readOnly: m.readOnly, hasResult: !!m.hasResult, approvalsInCli: !!m.approvalsInCli, models: m.models ?? [] });
@@ -135,8 +143,14 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
     [events, runStatus, showDebug],
   );
 
+  /** Open one of the Chief of Staff's tasks here, with a way back (D34). */
+  const openTask = (runId: string) => {
+    opening.current = runId;
+    ch.post({ type: 'select', runId });
+  };
+
   if (cos) {
-    return <CosView model={cos} docked={docked} choices={choices} projects={projects} />;
+    return <CosView model={cos} docked={docked} choices={choices} projects={projects} onOpenTask={openTask} />;
   }
 
   if (project) {
@@ -174,6 +188,7 @@ export function ChatApp({ docked, savedRunId, onRunChange }: { docked: boolean; 
   return (
     <div className="chat">
       <header className="bar">
+        {fromCos && <TaskStrip runs={cosRuns} current={run.runId} onOpen={openTask} back />}
         <div className="bar-row">
           {docked ? (
             <Picker choices={choices} projects={projects} current={run} />
@@ -388,7 +403,7 @@ function parseJson(text?: string): Record<string, any> | undefined {
 }
 
 /** The Chief of Staff's conversation: what you asked, what it planned and started (as live cards), what it said. */
-function CosView({ model, docked, choices, projects }: { model: CosModel; docked: boolean; choices: RunChoice[]; projects: Projects }) {
+function CosView({ model, docked, choices, projects, onOpenTask }: { model: CosModel; docked: boolean; choices: RunChoice[]; projects: Projects; onOpenTask: (runId: string) => void }) {
   const { state, agentLabel, runs, readOnly } = model;
   const cosName = useCosName();
   const cosAction = (action: 'interrupt' | 'newSession') => ch.post({ type: 'cosAction', action });
@@ -406,8 +421,9 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
     ...(!running && state.events.length ? [{ key: 'new', label: '/new', hint: "Start a fresh conversation; today's stays in the history", group: cosName, run: () => cosAction('newSession') }] : []),
     ...(running ? [] : agentCommands(state.events, agentLabel)),
   ];
+  // While it answers, a message waits its turn (D34): you can ask about another project any time.
   const send = (text: string) => {
-    if (!text.trim() || running || readOnly) return;
+    if (!text.trim() || readOnly) return;
     ch.post({ type: 'send', text });
     setDraft('');
     stick.current = true;
@@ -420,10 +436,11 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
           if (harnessTool(call.name) !== 'dispatch') return undefined;
           const id = parseJson(result?.output)?.run_id;
           const run = id ? byRun.get(String(id)) : undefined;
-          return run ? <DispatchCard run={run} /> : undefined;
+          return run ? <DispatchCard run={run} onOpen={onOpenTask} /> : undefined;
         },
+        updateCard: (u) => <UpdateCard u={u} onOpen={onOpenTask} />,
       }),
-    [state.events, running, byRun],
+    [state.events, running, byRun, onOpenTask],
   );
   const lastAnswer = useMemo(() => {
     const from = blocks.map((b) => b.kind).lastIndexOf('user');
@@ -454,6 +471,7 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
             </button>
           )}
         </div>
+        <TaskStrip runs={runs} onOpen={onOpenTask} />
         {readOnly && <div className="notice info">Connecting to the Meta-Harness background process…</div>}
         {state.error && (
           <div className="notice error" role="alert">
@@ -477,6 +495,12 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
             </div>
           )}
           <Conversation blocks={blocks} onLink={openLink} />
+          {(state.pending ?? []).map((text, i) => (
+            <div key={`q${i}`} className="msg user queued" title={`Sends when ${cosName} finishes answering`}>
+              {text}
+              <span className="queued-tag">Queued</span>
+            </div>
+          ))}
         </div>
       </main>
 
@@ -484,11 +508,11 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
         value={draft}
         onChange={setDraft}
         onSend={send}
-        canSend={!running && !readOnly}
+        canSend={!readOnly}
         busy={running}
         onStop={() => cosAction('interrupt')}
         disabled={readOnly}
-        placeholder={running ? `${cosName} is answering…` : voice.on ? dictationHint() : 'Give me a task to work on…'}
+        placeholder={running ? `${cosName} is answering. Type to queue a message…` : voice.on ? dictationHint() : 'Give me a task to work on…'}
         commands={readOnly ? [] : commands}
         onAddFiles={addFiles}
         listenPicked={listenPicked}
@@ -504,19 +528,127 @@ function CosView({ model, docked, choices, projects }: { model: CosModel; docked
   );
 }
 
-function DispatchCard({ run }: { run: CosRun }) {
+/** A task the Chief of Staff started: opens here, with a way back (D34); ↗ opens it in its own tab. */
+function DispatchCard({ run, onOpen }: { run: CosRun; onOpen: (runId: string) => void }) {
   const [dot, word] = STATUS_LOOK[run.status] ?? ['', run.status];
   return (
-    <button className="dispatch glass" title="Open this task in its own tab" onClick={() => ch.post({ type: 'popOutRun', runId: run.runId })}>
+    <div
+      className="dispatch glass"
+      role="button"
+      tabIndex={0}
+      title="Open this task's chat"
+      onClick={() => onOpen(run.runId)}
+      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onOpen(run.runId))}
+    >
       <span className="dispatch-top">
         <span className="packet">{run.packetId}</span>
         <strong>{run.title}</strong>
+        <button
+          className="quiet small icon-btn pop"
+          title="Open in its own tab"
+          aria-label="Open in its own tab"
+          onClick={(e) => {
+            e.stopPropagation();
+            ch.post({ type: 'popOutRun', runId: run.runId });
+          }}
+        >
+          ↗
+        </button>
       </span>
       <span className="dispatch-meta">
         <span className={`dot ${dot}`} aria-hidden="true" />
         {(run.outcome && OUTCOME_WORD[run.outcome]) || word} · {run.project} · {AGENT_LABEL[run.agent] ?? run.agent}
       </span>
-    </button>
+    </div>
+  );
+}
+
+const UPDATE_WORDS: Partial<Record<RunStatus, string>> = {
+  idle: 'Replied',
+  awaiting_approval: 'Needs your approval',
+  review: 'Ready for review',
+  pr_open: 'Opened a pull request',
+  failed: 'Failed',
+  stalled: 'Stalled',
+  done: 'Done',
+};
+
+/** One of the Chief of Staff's tasks moved on (D34): what it said, in its own words, folded when long. */
+function UpdateCard({ u, onOpen }: { u: TaskUpdateEvent; onOpen: (runId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [dot] = STATUS_LOOK[u.status] ?? [''];
+  const long = (u.text?.length ?? 0) > 420 || (u.text?.split('\n').length ?? 0) > 7;
+  return (
+    <div className={`update ${u.status === 'failed' || u.status === 'stalled' ? 'bad' : ''}`}>
+      <button className="update-head" title="Open this task's chat" onClick={() => onOpen(u.runId)}>
+        <span className={`dot ${dot}`} aria-hidden="true" />
+        <span className="update-who">{u.project}</span>
+        <span className="update-title">{u.title}</span>
+        <span className="update-what">{u.answer ? 'Answered' : (UPDATE_WORDS[u.status] ?? u.status)}</span>
+        <span className="update-go" aria-hidden="true">
+          ›
+        </span>
+      </button>
+      {u.text && (
+        <div className={`update-body ${long && !open ? 'clamped' : ''}`}>
+          <Markdown text={u.text} onLink={openLink} />
+        </div>
+      )}
+      {u.text && long && (
+        <button className="quiet small update-more" onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show all'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The Chief of Staff's tasks at a glance (D34): one chip per open task, live ones first. Click one
+ * to open its full chat here; inside a task, `back` adds the way back to the Chief of Staff.
+ */
+function TaskStrip({ runs, current, onOpen, back }: { runs: CosRun[]; current?: string; onOpen: (runId: string) => void; back?: boolean }) {
+  const cosName = useCosName();
+  const strip = useRef<HTMLElement>(null);
+  // Keep the task you're in visible in a narrow strip.
+  useEffect(() => {
+    const on = strip.current?.querySelector<HTMLElement>('.strip-chip.on');
+    const box = strip.current;
+    if (on && box) box.scrollLeft = Math.max(0, on.offsetLeft - box.offsetLeft - 60);
+  }, [current]);
+  const rank = (r: CosRun) => (ACTIVE.includes(r.status) || r.status === 'queued' ? 0 : r.status === 'awaiting_approval' ? 0 : 1);
+  const shown = runs
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => !['done', 'cancelled'].includes(r.status) || r.runId === current)
+    .sort((a, b) => rank(a.r) - rank(b.r) || b.i - a.i)
+    .map(({ r }) => r);
+  if (!back && !shown.length) return null;
+  return (
+    <div className="strip-row">
+      {back && (
+        <button className="strip-back" onClick={selectCos} title={`Back to ${cosName}`}>
+          <span aria-hidden="true">‹</span> <CosMark /> {cosName}
+        </button>
+      )}
+      <nav ref={strip} className="task-strip" aria-label={`${cosName}'s tasks`}>
+        {shown.map((r) => {
+          const [dot, word] = STATUS_LOOK[r.status] ?? ['', r.status];
+          return (
+            <button
+              key={r.runId}
+              className={`strip-chip ${r.runId === current ? 'on' : ''}`}
+              aria-current={r.runId === current ? 'page' : undefined}
+              title={`${r.project} · ${r.title} · ${word}`}
+              onClick={() => r.runId !== current && onOpen(r.runId)}
+            >
+              <span className={`dot ${dot}`} aria-hidden="true" />
+              <span className="strip-project">{r.project}</span>
+              <span className="strip-title">{r.title}</span>
+            </button>
+          );
+        })}
+      </nav>
+    </div>
   );
 }
 

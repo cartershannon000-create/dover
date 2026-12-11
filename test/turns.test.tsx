@@ -63,6 +63,22 @@ describe('toBlocks (the chat as turns)', () => {
   });
 });
 
+describe("the Chief of Staff's task updates (D34)", () => {
+  it('shows each where it happened, after that turn\'s answer, and only with a renderer', () => {
+    const events = [
+      ev({ t: 'text', role: 'user', text: 'Start api and web' }),
+      ev({ t: 'tool_call', id: 'd', name: 'mcp__metaharness__dispatch', input: {} }),
+      ev({ t: 'text', role: 'assistant', text: 'Started both.' }),
+      ev({ t: 'turn_end', reason: 'done' }),
+      ev({ t: 'update', runId: 'a', project: 'api', packetId: '0007', title: 'Fix race', status: 'review', text: 'Done.' }),
+      ev({ t: 'text', role: 'user', text: 'Thanks' }),
+    ];
+    const kinds = toBlocks(events, { live: false, updateCard: (u) => <i>{u.title}</i> }).map((b) => b.kind);
+    expect(kinds).toEqual(['user', 'work', 'answer', 'card', 'user']);
+    expect(toBlocks(events, { live: false }).some((b) => b.kind === 'card')).toBe(false);
+  });
+});
+
 describe('tool calls in words', () => {
   const call = (name: string, input: unknown): ToolCall => ({ t: 'tool_call', id: 'x', name, input, ts: '', seq: 0 });
   it('names the common tools plainly', () => {
