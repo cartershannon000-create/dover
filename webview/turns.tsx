@@ -15,7 +15,7 @@ export type ToolResult = Ev<'tool_result'>;
 export type Step = { kind: 'tool'; call: ToolCall; result?: ToolResult } | { kind: 'note'; text: string; key: number } | { kind: 'thinking'; text: string; key: number };
 
 export type Block =
-  | { kind: 'user'; key: string; text: string }
+  | { kind: 'user'; key: string; text: string; /** The Chief of Staff acting on task updates by itself (D35). */ auto?: boolean }
   | { kind: 'work'; key: string; steps: Step[]; start: string; end: string; live: boolean; tokens?: number; waiting?: boolean }
   | { kind: 'card'; key: string; node: ReactNode }
   | { kind: 'answer'; key: string; text: string }
@@ -69,7 +69,7 @@ export function toBlocks(
       const key = `${e.ts}-${e.seq}`;
       switch (e.t) {
         case 'text':
-          if (e.role === 'user') head = { kind: 'user', key, text: e.text };
+          if (e.role === 'user') head = e.by === 'updates' ? { kind: 'user', key, text: e.text, auto: true } : { kind: 'user', key, text: e.text };
           else if (e.role === 'system') after.push({ kind: 'event', key, ev: e });
           else if (i < lastWork) steps.push({ kind: 'note', text: e.text, key: e.seq });
           else after.push({ kind: 'answer', key, text: e.text });
@@ -130,7 +130,11 @@ export function Conversation({ blocks, onLink }: { blocks: Block[]; onLink?: Lin
       {blocks.map((b) => {
         switch (b.kind) {
           case 'user':
-            return (
+            return b.auto ? (
+              <div key={b.key} className="auto-turn" title={b.text}>
+                <span>Acting on task updates</span>
+              </div>
+            ) : (
               <div key={b.key} className="msg user">
                 {b.text}
               </div>

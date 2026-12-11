@@ -76,6 +76,9 @@ describe("the Chief of Staff's task updates (D34)", () => {
     const kinds = toBlocks(events, { live: false, updateCard: (u) => <i>{u.title}</i> }).map((b) => b.kind);
     expect(kinds).toEqual(['user', 'work', 'answer', 'card', 'user']);
     expect(toBlocks(events, { live: false }).some((b) => b.kind === 'card')).toBe(false);
+    const auto = toBlocks([ev({ t: 'text', role: 'user', text: 'Task updates arrived', by: 'updates' })], { live: false });
+    expect(auto[0]).toMatchObject({ kind: 'user', auto: true });
+    expect(renderToStaticMarkup(<Conversation blocks={auto} />)).toContain('Acting on task updates');
   });
 });
 

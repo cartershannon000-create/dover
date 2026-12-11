@@ -11,6 +11,7 @@ const base: SettingsView = {
   cosName: 'Chief of Staff',
   cosAgent: '',
   cosModel: '',
+  actOnUpdates: 'important',
   resolved: { cosAgent: 'claude', cosModel: 'haiku' },
   speakReplies: false,
   voice: '',

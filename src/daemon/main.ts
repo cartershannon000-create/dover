@@ -83,7 +83,7 @@ async function main(): Promise<void> {
   const cos = new ChiefOfStaff({
     paths,
     adapters,
-    settings: () => ({ agent: settings.cos?.agent ?? 'claude', model: settings.cos?.model || undefined, name: settings.cos?.name }),
+    settings: () => ({ agent: settings.cos?.agent ?? 'claude', model: settings.cos?.model || undefined, name: settings.cos?.name, actOnUpdates: settings.cos?.actOnUpdates }),
     mcpConfigFile: () => mcpConfig,
     mcpBridge: () => (mcpConfig ? bridgeFor(mcpConfig) : undefined),
     projectDirs: () => registry.list().map((p) => p.repoPath),

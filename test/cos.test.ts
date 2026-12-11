@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 import type { AgentAdapter, AgentRun, StartOpts } from '../src/adapters/types';
-import { COS_INSTRUCTIONS, ChiefOfStaff } from '../src/core/cos';
+import { AUTO_PROMPT, COS_INSTRUCTIONS, ChiefOfStaff, MAX_AUTO_TURNS_PER_HOUR, type ActOnUpdates } from '../src/core/cos';
+import type { TaskUpdate } from '../src/core/cosRelay';
 import { HarnessPaths } from '../src/core/paths';
 import type { AgentKind, HarnessEventBody } from '../src/core/types';
 import { tmpDir, waitFor } from './helpers';
@@ -49,14 +50,15 @@ class Scripted implements AgentAdapter {
   }
 }
 
-function setup(mcp: string | null = '/tmp/mcp.json') {
+function setup(mcp: string | null = '/tmp/mcp.json', act?: ActOnUpdates) {
   const paths = new HarnessPaths(tmpDir('mh-cos-'));
   const adapter = new Scripted();
   let day = '2026-12-07';
   const cos = new ChiefOfStaff({
     paths,
     adapters: { claude: adapter, codex: adapter } as unknown as Record<AgentKind, AgentAdapter>,
-    settings: () => ({ agent: 'claude', model: 'sonnet' }),
+    settings: () => ({ agent: 'claude', model: 'sonnet', actOnUpdates: act ?? 'off' }),
+    wakeDelayMs: 10,
     mcpConfigFile: () => mcp ?? undefined,
     projectDirs: () => ['/work/api', '/work/web'],
     today: () => day,
@@ -178,5 +180,42 @@ describe('Chief of Staff (WP-08)', () => {
     cos.send('again');
     await waitFor(() => cos.state().status === 'idle' && adapter.calls.length === 3);
     expect(adapter.calls[2].opts.prompt).toBe('again');
+  });
+
+  it('acts on important task updates by itself: one turn for a batch, marked as its own, capped per hour (D35)', async () => {
+    const { adapter, cos } = setup('/tmp/mcp.json', 'important');
+    const u = (runId: string, status: TaskUpdate['status']): TaskUpdate => ({ t: 'update', runId, project: 'api', packetId: '0001', title: 'T', status, text: 'x' });
+    cos.note(u('a', 'awaiting_approval'), true); // needs the user, not the Chief of Staff
+    await new Promise((r) => setTimeout(r, 40));
+    expect(adapter.calls.length).toBe(0);
+
+    cos.note(u('a', 'review'), true);
+    cos.note(u('b', 'failed'), true);
+    await waitFor(() => adapter.calls.length === 1 && cos.state().status === 'idle');
+    expect(adapter.calls[0].opts.prompt).toContain('<task-updates>');
+    expect(adapter.calls[0].opts.prompt).toContain('needs your approval');
+    expect(adapter.calls[0].opts.prompt).toContain('is ready for review');
+    expect(adapter.calls[0].opts.prompt.endsWith(AUTO_PROMPT)).toBe(true);
+    const asked = cos.state().events.find((e) => e.t === 'text' && e.role === 'user');
+    expect(asked).toMatchObject({ by: 'updates' });
+
+    // An answer it already got back from ask_task doesn't wake it.
+    cos.note({ ...u('a', 'idle'), answer: true }, false);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(adapter.calls.length).toBe(1);
+
+    for (let i = 0; i < MAX_AUTO_TURNS_PER_HOUR + 2; i++) {
+      cos.note(u('a', 'done'), true);
+      await new Promise((r) => setTimeout(r, 30));
+      await waitFor(() => cos.state().status === 'idle');
+    }
+    expect(adapter.calls.length).toBe(MAX_AUTO_TURNS_PER_HOUR);
+  });
+
+  it("waits for the user's next message when acting on updates is off", async () => {
+    const { adapter, cos } = setup('/tmp/mcp.json', 'off');
+    cos.note({ t: 'update', runId: 'a', project: 'api', packetId: '0001', title: 'T', status: 'review' }, true);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(adapter.calls.length).toBe(0);
   });
 });

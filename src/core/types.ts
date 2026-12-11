@@ -93,7 +93,7 @@ export interface RunRecord {
 
 export type HarnessEventBody =
   | { t: 'session'; sessionId: string; model?: string; /** Slash commands the CLI offers in this session (Claude's init). */ commands?: string[] }
-  | { t: 'text'; role: 'user' | 'assistant' | 'system'; text: string }
+  | { t: 'text'; role: 'user' | 'assistant' | 'system'; text: string; /** Chief of Staff only: a turn it took by itself on task updates, not the user's words (D35). */ by?: 'updates' }
   /** The model's visible reasoning (Claude thinking blocks, Codex reasoning items), shown folded. */
   | { t: 'thinking'; text: string }
   | { t: 'tool_call'; id: string; name: string; input: unknown }

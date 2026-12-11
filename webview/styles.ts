@@ -119,6 +119,8 @@ footer.glass { flex: none; margin: 0 auto 12px; width: calc(100% - 24px); max-wi
 .update-body .md { font-size: 13px; line-height: 1.6; }
 .update-body.clamped { max-height: 8.6em; overflow: hidden; -webkit-mask-image: linear-gradient(180deg, #000 60%, transparent); mask-image: linear-gradient(180deg, #000 60%, transparent); }
 .update-more { margin: 2px 0 0 -6px; font-size: 11.5px; }
+.auto-turn { display: flex; align-items: center; gap: 10px; margin: 18px 0 4px; font-size: 11px; color: var(--lichen); }
+.auto-turn::before, .auto-turn::after { content: ''; flex: 1; height: 1px; background: var(--line); }
 .msg.user.queued { opacity: 0.6; border: 1px dashed var(--line-strong); background: transparent; }
 .queued-tag { display: block; margin-top: 2px; font-size: 10.5px; color: var(--lichen); }
 .dispatch-top strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
