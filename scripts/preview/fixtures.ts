@@ -103,7 +103,7 @@ const WORKSPACE: WorkspaceSnapshot = {
     { id: 'p3', name: 'docs-site', repoPath: '/Users/me/code/docs-site', defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto', issueLabel: 'agent-ready', addedAt: iso(-40 * 24 * HOUR), runs: [] },
   ],
   projectsFolder: { path: '/Users/me/MetaHarness/Projects', open: false },
-  settings: { theme: 'neutral', size: 'small', cosName: 'Chief of Staff', cosAgent: '', cosModel: '', resolved: { cosAgent: 'claude', cosModel: 'haiku' }, speakReplies: false, voice: '' },
+  settings: { theme: 'neutral', size: 'small', cosName: 'Chief of Staff', cosAgent: '', cosModel: '', actOnUpdates: 'important', resolved: { cosAgent: 'claude', cosModel: 'haiku' }, speakReplies: false, voice: '' },
 };
 
 // The Chief of Staff is planning in billing-web: it rises to the top and says what is happening.
@@ -290,6 +290,10 @@ const COS_UPDATES: ToWebview = {
         text: 'Refresh is now **single-flight**: concurrent callers share one in-flight request, cleared in `finally` so a failure can be retried.\n\n- `AuthSession.refresh()` keeps the promise\n- the HTTP client awaits it before retrying\n- removed the retry loop in `client.ts` that caused the race\n\nAdded `auth.refresh.concurrent`; all 212 tests pass. Ready for review.',
       }),
       cosEv(19, { t: 'update', runId: 'g', project: 'docs-site', packetId: '0003', title: 'Changelog for 2.4', status: 'awaiting_approval', text: 'Wants to run `gh pr list --state merged --limit 50`.' }),
+      cosEv(19.2, { t: 'text', role: 'user', text: 'Task updates arrived (above). The user isn\'t asking anything; act on what you can without them.', by: 'updates' }),
+      cosEv(19.4, { t: 'tool_call', id: 'c9', name: 'mcp__metaharness__add_reminder', input: { text: 'Review and merge api-core/0007', due: 'today 5pm' } }),
+      cosEv(19.6, { t: 'tool_result', id: 'c9', ok: true, output: '{"id":"t9"}' }),
+      cosEv(19.8, { t: 'text', role: 'assistant', text: '0007 is ready: added a reminder to review it at 5 PM. docs-site/0003 is waiting on your approval.' }),
       cosEv(20, { t: 'text', role: 'user', text: 'Did 0007 touch the public API?' }),
       cosEv(21, { t: 'tool_call', id: 'c8', name: 'mcp__metaharness__ask_task', input: { run_id: 'a', message: 'Did your change touch the public API?' } }),
       cosEv(22, { t: 'tool_result', id: 'c8', ok: true, output: '{"run_id":"a","state":"review","reply":"No. Only AuthSession internals changed."}' }),

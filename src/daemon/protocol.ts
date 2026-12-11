@@ -1,4 +1,4 @@
-import type { CosState } from '../core/cos';
+import type { ActOnUpdates, CosState } from '../core/cos';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as net from 'net';
@@ -40,7 +40,7 @@ export interface DaemonSettings {
   prPollMinutes: number;
   agents: Partial<Record<AgentKind, AdapterSettings>>;
   /** The Chief of Staff's CLI and model (D11). */
-  cos?: { agent: AgentKind; model: string; /** What the user calls it (D32). */ name?: string };
+  cos?: { agent: AgentKind; model: string; /** What the user calls it (D32). */ name?: string; /** Act on task updates by itself (D35). */ actOnUpdates?: ActOnUpdates };
   /** Session summaries (spec §4.11). Empty agent = the run's own agent; empty model = a small one. */
   summarizer?: { enabled: boolean; agent: AgentKind | ''; model: string };
   /** GitHub issues as intake (spec §4.12). The token is VS Code's GitHub sign-in, if any; without one, `gh` is used. */

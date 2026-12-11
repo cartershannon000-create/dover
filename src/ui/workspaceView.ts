@@ -48,13 +48,15 @@ export interface SettingsView {
   cosAgent: AgentKind | '';
   /** '' = the cheapest model of the Chief of Staff's agent. */
   cosModel: string;
+  /** Whether it acts on its tasks' updates by itself (D35). */
+  actOnUpdates: 'off' | 'important' | 'all';
   /** What the defaults resolve to now. */
   resolved: { cosAgent: AgentKind; cosModel: string };
   speakReplies: boolean;
   voice: string;
 }
 
-export type SettingKey = 'theme' | 'size' | 'cos.name' | 'cos.agent' | 'cos.model' | 'voice.speakReplies' | 'voice.voice';
+export type SettingKey = 'theme' | 'size' | 'cos.name' | 'cos.agent' | 'cos.model' | 'cos.actOnUpdates' | 'voice.speakReplies' | 'voice.voice';
 
 export interface WorkspaceSnapshot {
   /** Ordered: being worked on, then waiting on you, then the rest (projectOrder.ts). */

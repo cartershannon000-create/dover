@@ -15,6 +15,7 @@ import { DaemonSettings, SharedFile, daemonSocketPath, fileHash } from './daemon
 import { describeCron } from './core/cron';
 import { ACTIVE_STATUSES, AGENT_KINDS, AgentKind, FinishMode, HarnessEvent, Project, RunRecord } from './core/types';
 import { orderProjects } from './core/projectOrder';
+import type { ActOnUpdates } from './core/cos';
 import { syncProjectLinks, throughLink } from './core/projectLinks';
 import { harnessToolProject, stepWords } from './core/stepWords';
 import { ChatPanels } from './ui/chatPanel';
@@ -80,6 +81,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         agent: cosAgent(),
         model: cfg().get<string>('cos.model') || cheapestModel(cosAgent()),
         name: appearance().cosName,
+        actOnUpdates: (cfg().get<string>('cos.actOnUpdates') || 'important') as ActOnUpdates,
       },
       issues: { pollMinutes: cfg().get<number>('issues.pollMinutes') ?? 15, githubToken },
       daily: { time: cfg().get<string>('daily.time') || '18:00' },
@@ -325,6 +327,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
         ...(({ theme, size, cosName }) => ({ theme, size, cosName }))(appearance()),
         cosAgent: (cfg().get<string>('cos.agent') ?? '') as AgentKind | '',
         cosModel: cfg().get<string>('cos.model') ?? '',
+        actOnUpdates: (cfg().get<string>('cos.actOnUpdates') || 'important') as ActOnUpdates,
         resolved: { cosAgent: cosAgent(), cosModel: cfg().get<string>('cos.model') || cheapestModel(cosAgent()) },
         speakReplies: cfg().get<boolean>('voice.speakReplies') ?? false,
         voice: cfg().get<string>('voice.voice') ?? '',
@@ -630,6 +633,7 @@ export async function activate(ctx: vscode.ExtensionContext): Promise<void> {
           'cos.name': (v) => typeof v === 'string' && v.trim().length <= 40,
           'cos.agent': (v) => v === '' || AGENT_KINDS.includes(v as AgentKind),
           'cos.model': (v) => typeof v === 'string' && v.length <= 80,
+          'cos.actOnUpdates': (v) => ['off', 'important', 'all'].includes(String(v)),
           'voice.speakReplies': (v) => typeof v === 'boolean',
           'voice.voice': (v) => typeof v === 'string' && v.length <= 120,
         };

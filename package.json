@@ -280,6 +280,17 @@
           "default": "Chief of Staff",
           "description": "What the Chief of Staff is called in Meta-Harness and in its own instructions."
         },
+        "metaharness.cos.actOnUpdates": {
+          "type": "string",
+          "enum": ["off", "important", "all"],
+          "enumDescriptions": [
+            "Updates wait for your next message.",
+            "When a task is ready for review, fails, stalls, is done, or answers a question, the Chief of Staff takes a short turn to act on it.",
+            "Every update, including each finished turn and approval request."
+          ],
+          "default": "important",
+          "description": "Whether the Chief of Staff acts on its own when its tasks move on (D35). At most 6 such turns an hour."
+        },
         "metaharness.theme": {
           "type": "string",
           "enum": [

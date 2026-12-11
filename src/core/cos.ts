@@ -6,7 +6,7 @@ import { TaskUpdate, updateLine } from './cosRelay';
 import { appendJsonl, ensureDir, readJson, readJsonl, writeFileAtomic, writeJsonAtomic } from './fsutil';
 import { HarnessPaths } from './paths';
 import { dayKey } from './week';
-import { AgentKind, HarnessEvent, HarnessEventBody, nowIso } from './types';
+import { AgentKind, HarnessEvent, HarnessEventBody, RunStatus, nowIso } from './types';
 
 // The Chief of Staff (spec §4.7, D2, D11, US-11/12): one agent the user talks to about all
 // projects. It works in ~/MetaHarness/cos/, which holds no repositories, and reaches projects
@@ -39,7 +39,7 @@ interface CosFile {
 export interface CosDeps {
   paths: HarnessPaths;
   adapters: Record<AgentKind, AgentAdapter>;
-  settings: () => { agent: AgentKind; model?: string; /** What the user calls it (D32). */ name?: string };
+  settings: () => { agent: AgentKind; model?: string; /** What the user calls it (D32). */ name?: string; /** Act on task updates by itself (D35); default 'important'. */ actOnUpdates?: ActOnUpdates };
   /** MCP config file for --mcp-config (Claude). */
   mcpConfigFile: () => string | undefined;
   /** stdio bridge for CLIs that need a command (Codex). */
@@ -49,7 +49,19 @@ export interface CosDeps {
   log?: (m: string) => void;
   /** For tests: what "today" is. */
   today?: () => string;
+  /** For tests: how long updates gather before it acts on them (default 15 s). */
+  wakeDelayMs?: number;
 }
+
+/** Whether the Chief of Staff acts on task updates by itself (D35). */
+export type ActOnUpdates = 'off' | 'important' | 'all';
+/** 'important': the updates that usually call for a next step. */
+const IMPORTANT: RunStatus[] = ['review', 'pr_open', 'failed', 'stalled', 'done'];
+/** At most this many turns of its own an hour, so tasks that keep replying can't loop it. */
+export const MAX_AUTO_TURNS_PER_HOUR = 6;
+/** What it is told when it acts on updates by itself; shown in the chat as a one-line divider. */
+export const AUTO_PROMPT =
+  "Task updates arrived (above). The user isn't asking anything; act on what you can without them: dispatch work whose dependencies are now done, answer or steer a task that asked something you know, add reminders for what needs the user (reviews, approvals, decisions). Don't merge, approve or cancel on your own. If nothing needs doing, reply in one short line."
 
 const MARKER = '<!-- Written by Meta-Harness. Delete this line to keep your own edits. -->';
 
@@ -71,6 +83,7 @@ You are the user's chief of staff for software work across several projects. The
 - When asked how things are going, use \`list_runs\`, \`task_status\` and \`read_result\` and answer from what they say.
 - You are the orchestrator; each task's agent holds its own context. Don't load a task's transcript or re-read its files to answer about it: ask it. \`ask_task\` passes the user's question (or a change of plan) to the task's agent and returns its reply; pass the reply on faithfully and briefly, quoting it where the wording matters.
 - Tasks run in the background while you keep talking with the user; take new requests for other projects at any time.
+- A message that is only "Task updates arrived…" comes from Meta-Harness, not the user: they may be away. Do only the safe next steps it lists, and keep the reply to a line or two.
 - Your messages may start with \`<task-updates>\`: what your tasks did since your last turn (finished, need approval, ready for review, failed). The user has seen each one in the chat already, so mention only what matters for their message, and act on what needs you (for example dispatch a packet whose dependency just finished).
 - Messages that start with "Intent for" come from the user's to-do list or GitHub issues, not from the user typing to you. Plan and dispatch them without waiting for a go-ahead, and pass their intake tag (\`todo:…\`, \`issue:…\`) to \`create_packet\` so Meta-Harness can link the work back.
 
@@ -84,7 +97,10 @@ export class ChiefOfStaff extends EventEmitter {
   private status: CosStatus = 'idle';
   private error?: string;
   private seq = 0;
-  private inbox: { text: string; user: boolean }[] = [];
+  private inbox: { text: string; user: boolean; auto?: boolean }[] = [];
+  private wakeTimer?: NodeJS.Timeout;
+  private autoTurns: number[] = [];
+  private wakeAfterTurn = false;
   /** What the Chief of Staff's tasks did since its last turn, one line each (D34). */
   private updates: string[] = [];
 
@@ -151,18 +167,18 @@ export class ChiefOfStaff extends EventEmitter {
     const next = this.inbox.shift();
     if (next === undefined) return;
     try {
-      this.send(next.text);
+      this.send(next.text, next.auto);
     } catch (err) {
       this.fail((err as Error).message);
     }
   }
 
   /** Send the user's message. One turn at a time: a message while it's answering waits its turn (D34). */
-  send(text: string): void {
+  send(text: string, auto = false): void {
     const msg = text.trim();
     if (!msg) return;
     if (this.status === 'running') {
-      this.inbox.push({ text: msg, user: true });
+      this.inbox.push({ text: msg, user: !auto, auto });
       this.emit('state', this.state());
       return;
     }
@@ -186,7 +202,7 @@ export class ChiefOfStaff extends EventEmitter {
     const news = this.updates.length ? `<task-updates>\n${this.updates.map((u) => `- ${u}`).join('\n')}\n</task-updates>\n\n` : '';
     this.updates = [];
     const prompt = (first ? this.primer() + called : '') + news + msg;
-    this.record({ t: 'text', role: 'user', text: msg });
+    this.record(auto ? { t: 'text', role: 'user', text: msg, by: 'updates' } : { t: 'text', role: 'user', text: msg });
     this.error = undefined;
     this.setStatus('running');
 
@@ -219,6 +235,43 @@ export class ChiefOfStaff extends EventEmitter {
     this.record(u);
     if (forCos) this.updates.push(updateLine(u));
     if (this.updates.length > 40) this.updates.splice(0, this.updates.length - 40);
+    if (forCos && this.wakesIt(u)) this.scheduleWake();
+  }
+
+  /** D35: does this update call for a turn of its own? */
+  private wakesIt(u: TaskUpdate): boolean {
+    const mode = this.deps.settings().actOnUpdates ?? 'important';
+    if (mode === 'off') return false;
+    return mode === 'all' || IMPORTANT.includes(u.status) || !!u.answer;
+  }
+
+  /** Gather updates for a moment, then take one turn for all of them. */
+  private scheduleWake(): void {
+    if (this.wakeTimer) return;
+    this.wakeTimer = setTimeout(() => {
+      this.wakeTimer = undefined;
+      this.wake();
+    }, this.deps.wakeDelayMs ?? 15_000);
+    this.wakeTimer.unref?.();
+  }
+
+  private wake(): void {
+    if (!this.updates.length) return; // the user's own message already carried them
+    // Something already waiting: that turn carries the updates. Busy: try again when it's done.
+    if (this.inbox.length) return;
+    if (this.status === 'running') {
+      this.wakeAfterTurn = true;
+      return;
+    }
+    const hourAgo = Date.now() - 3_600_000;
+    this.autoTurns = this.autoTurns.filter((t) => t > hourAgo);
+    if (this.autoTurns.length >= MAX_AUTO_TURNS_PER_HOUR) {
+      this.deps.log?.('chief of staff: task updates wait for your next message (hourly limit of turns on its own reached)');
+      return;
+    }
+    this.autoTurns.push(Date.now());
+    this.inbox.push({ text: AUTO_PROMPT, user: false, auto: true });
+    this.drain();
   }
 
   interrupt(): void {
@@ -234,6 +287,7 @@ export class ChiefOfStaff extends EventEmitter {
   }
 
   shutdown(): void {
+    if (this.wakeTimer) clearTimeout(this.wakeTimer);
     this.live?.kill();
   }
 
@@ -290,6 +344,10 @@ export class ChiefOfStaff extends EventEmitter {
     this.status = s;
     this.emit('state', this.state());
     if (s === 'idle' && this.inbox.length) setImmediate(() => this.drain());
+    else if (s === 'idle' && this.wakeAfterTurn) {
+      this.wakeAfterTurn = false;
+      this.scheduleWake();
+    }
   }
 
   private record(body: HarnessEventBody): void {

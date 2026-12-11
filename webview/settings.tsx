@@ -12,6 +12,11 @@ const THEMES: { id: SettingsView['theme']; label: string; hint: string; swatch: 
   { id: 'green', label: 'Green glass', hint: 'Soft sage glass, green accents', swatch: 'linear-gradient(160deg, #d3eadb, #2f8a5a)' },
   { id: 'night', label: 'Night', hint: 'Smoked glass on black', swatch: 'linear-gradient(160deg, #3a3a40, #0e0e10)' },
 ];
+const ACT: { id: SettingsView['actOnUpdates']; label: string; hint: string }[] = [
+  { id: 'important', label: 'Acts when needed', hint: 'Takes a short turn when a task is ready for review, fails, is done or answers' },
+  { id: 'all', label: 'Acts on every update', hint: 'Also each finished turn and approval request' },
+  { id: 'off', label: 'Waits for you', hint: 'Updates go with your next message' },
+];
 const SIZES: { id: SettingsView['size']; label: string; hint: string }[] = [
   { id: 'small', label: 'Small', hint: 'More on screen' },
   { id: 'medium', label: 'Medium', hint: '' },
@@ -119,6 +124,13 @@ export function Settings({
                 ],
               },
             ]}
+          />
+        </Row>
+        <Row label="On task updates">
+          <Dropdown
+            label="What it does when its tasks move on"
+            value={ACT.find((x) => x.id === s.actOnUpdates)?.label ?? 'Acts when needed'}
+            groups={[{ key: 'act', items: ACT.map((x) => ({ key: x.id, label: x.label, hint: x.hint, selected: x.id === s.actOnUpdates, onSelect: () => void set('cos.actOnUpdates', x.id) })) }]}
           />
         </Row>
       </Section>
