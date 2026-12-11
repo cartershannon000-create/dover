@@ -170,7 +170,9 @@ type HarnessEvent = { ts: string; seq: number } & (
 
 ### 4.3 Per-CLI integration matrix
 
-> **Superseded by [`metaharness/docs/m0-capability-matrix.md`](metaharness/docs/m0-capability-matrix.md)**: Claude Code verified live on macOS; Codex partly (login expired); Cursor and Copilot not yet installed; Windows not yet checked. The table below is kept for reference.
+> **Superseded by [`metaharness/docs/m0-capability-matrix.md`](metaharness/docs/m0-capability-matrix.md)**: Claude Code and Cursor verified live on macOS; Codex partly (login expired); Copilot not yet installed; Windows not yet checked. The table below is kept for reference.
+>
+> *As built (WP-05):* Cursor needs `--trust` in `-p` mode, takes its prompt on stdin, and resumes with `--resume <id>`. MCP can't be attached per run (no config-file flag), and there is no approval routing: without `--force`, shell commands are rejected outright. So `mcp` and `permissionRouting` are false, and the Chief of Staff refuses to run on Cursor.
 
 | | Structured output | Resume | Attach MCP (CoS) | Approval routing | Windows |
 |---|---|---|---|---|---|
