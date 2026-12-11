@@ -1,0 +1,12 @@
+{
+  "cli": "cursor-agent 2026.12.10-bbb5732",
+  "args": [
+    "-p",
+    "--output-format",
+    "stream-json",
+    "--trust"
+  ],
+  "exitCode": 1,
+  "stdout": "",
+  "stderr": "Error: Authentication required. Please run 'agent login' first, or set CURSOR_API_KEY environment variable.\n"
+}

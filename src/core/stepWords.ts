@@ -76,6 +76,10 @@ export function stepWords(name: string, input: unknown, output?: string): { text
   switch (name) {
     case 'Read':
       return { text: `Read ${base(i.file_path) || 'a file'}` };
+    case 'read': // Cursor
+      return { text: `Read ${base(i.path) || 'a file'}` };
+    case 'edit': // Cursor: writes and edits alike
+      return { text: `Edited ${base(i.path) || 'a file'}` };
     case 'Write':
       return { text: `Wrote ${base(i.file_path) || 'a file'}` };
     case 'Edit':

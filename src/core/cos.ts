@@ -185,6 +185,7 @@ export class ChiefOfStaff extends EventEmitter {
     const { agent, model, name } = this.deps.settings();
     const adapter = this.deps.adapters[agent];
     if (!adapter?.capabilities.verified) throw new Error(`${adapter?.label ?? agent} can't be the Chief of Staff yet: its adapter isn't verified.`);
+    if (!adapter.capabilities.mcp) throw new Error(`${adapter.label} can't be the Chief of Staff yet: Meta-Harness can't give it its tools. Pick Claude Code or Codex in Settings.`);
     const mcpConfigFile = this.deps.mcpConfigFile();
     if (!mcpConfigFile) throw new Error("Meta-Harness's tool server isn't running, so the Chief of Staff can't see your projects.");
 

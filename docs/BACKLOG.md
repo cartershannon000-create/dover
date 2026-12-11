@@ -71,9 +71,20 @@ Every package also has to meet the house rules in `AGENTS.md`:
 
 To check arguments without starting a CLI, the adapters now expose `startSpec` and `resumeSpec`. New fixture: `claude-model-error.jsonl`, a real Claude error turn (unknown model), with the init line cut down to the fields the parser reads. Codex is wired in with its recorded error turn. Its tool turns get added when WP-03 can record them: on 2026-12-08, `codex exec` still failed with "refresh token was already used", even though `codex login status` said it was signed in.
 
-## WP-05 Cursor Agent adapter (M2) · Blocked (owner): install `cursor-agent` and sign in
+## WP-05 Cursor Agent adapter (M2) · Done
 
 **Build:** verify Cursor Agent the same way as WP-03 (`cursor-agent -p --output-format stream-json`), then implement the adapter and add it to the contract suite. Flip `verified` only once real runs pass.
+
+**As built:** `src/adapters/cursor.ts`, verified against cursor-agent 2026.12.10 on macOS. Launch: `cursor-agent -p --output-format stream-json --trust [--force] [--model m] [--add-dir <git dir>]`, with the prompt on stdin. `--trust` is always passed, so a new worktree doesn't stop on Workspace Trust. Resume adds `--resume <id>`; terminal mode is `cursor-agent --resume <id>`. Findings:
+- Stream: `system/init` → `user` (the prompt echoed) → `thinking` deltas (each block ends with `completed`) → `tool_call` `started`/`completed` (payload `{readToolCall|shellToolCall|editToolCall: {args, result}}`) → `assistant{text}` → `result{usage}`. Tool results are `success`, `failure` (shell exit ≠ 0), `error{errorMessage}` (e.g. a missing file) or `rejected`.
+- When the connection drops, Cursor sends `connection`/`retry` events and replays the step, so a call_id can start and complete twice. The parser reports each one once.
+- A bad `--model` and a signed-out CLI stream nothing. They print to stderr and exit 1, so `runProcess` reports them; the adapter adds a "run `cursor-agent login`" hint. An unknown `--resume` id isn't an error: Cursor starts a new chat under that id.
+- `cursor-agent status` exits 0 signed in or out, so `detect()` reads `status --format json` → `isAuthenticated`.
+- Permissions: "auto" adds `--force`. "ask" leaves it off, and Cursor then rejects every shell command without asking; file edits still go through. So `permissionRouting` is false.
+- Cursor has no flag for an MCP config file, so `mcp` is false and the Chief of Staff refuses to run on Cursor. There's no system-prompt flag either, so the handoff is prepended to the first prompt (as for Codex). The summarizer uses `--mode ask` (read-only), not "no tools".
+- Native transcript: `~/.cursor/projects/<cwd slug>/agent-transcripts/<id>/<id>.jsonl`. The slug isn't documented, so the adapter searches for it.
+
+Fixtures: `cursor-turn1.jsonl` (read, edit and shell calls, with a reconnect), `cursor-resume.jsonl` (resumed via stdin, with a missing file and a failing command), `cursor-shell-rejected.jsonl` (no `--force`), and `cursor-model-error.capture.json` / `cursor-logged-out.capture.json` (stdout, stderr and exit code, replayed through `runProcess` by the contract suite). `MH_SMOKE=1 npx vitest run test/smoke.cursor.test.ts` passed: worktree → commit on the branch → resume → native copy → merge, in 29 s. Not verified: MCP, permission routing, multi-turn stdin, `--approve-mcps`, Windows.
 
 ## WP-06 GitHub Copilot CLI adapter (M2) · Blocked (owner): `npm i -g @github/copilot` and sign in
 
