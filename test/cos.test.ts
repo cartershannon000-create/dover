@@ -104,7 +104,6 @@ describe('Chief of Staff (WP-08)', () => {
     adapter.hold = () => undefined;
     cos.send('long job');
     expect(cos.state().status).toBe('running');
-    expect(() => cos.send('another')).toThrow(/still answering/);
     cos.interrupt();
     await waitFor(() => cos.state().status === 'idle');
     expect(cos.state().events.some((e) => e.t === 'text' && e.text === 'Stopped.')).toBe(true);
@@ -134,7 +133,6 @@ describe('Chief of Staff (WP-08)', () => {
     adapter.hold = () => undefined;
     cos.send('What is running?');
     await waitFor(() => adapter.calls.length === 1 && !!adapter.hold);
-    expect(() => cos.send('another')).toThrow(/still answering/);
     cos.intake('Intent for api: fix A');
     cos.intake('Intent for web: fix B');
     expect(cos.state().queued).toBe(2);
@@ -145,5 +143,40 @@ describe('Chief of Staff (WP-08)', () => {
     expect(adapter.calls[1].opts.prompt).toBe('Intent for api: fix A');
     expect(adapter.calls[2].opts.prompt).toBe('Intent for web: fix B');
     expect(cos.state().queued).toBe(0);
+  });
+
+  it("takes the user's messages while it answers: they wait their turn and show as queued (D34)", async () => {
+    const { adapter, cos } = setup();
+    adapter.hold = () => undefined;
+    cos.send('Work on api');
+    await waitFor(() => adapter.calls.length === 1 && !!adapter.hold);
+    cos.send('Also start web');
+    expect(cos.state().pending).toEqual(['Also start web']);
+    expect(cos.state().events.filter((e) => e.t === 'text' && e.role === 'user').length).toBe(1);
+    const release = adapter.hold!;
+    adapter.hold = undefined;
+    release();
+    await waitFor(() => adapter.calls.length === 2 && cos.state().status === 'idle');
+    expect(adapter.calls[1].opts.prompt).toBe('Also start web');
+    expect(cos.state().pending).toEqual([]);
+  });
+
+  it('shows task updates in its thread and tells it, in one line each, with its next message (D34)', async () => {
+    const { adapter, cos } = setup();
+    cos.send('hi');
+    await waitFor(() => cos.state().status === 'idle' && adapter.calls.length === 1);
+    cos.note({ t: 'update', runId: 'r1', project: 'api', packetId: '0007', title: 'Fix race', status: 'review', text: 'Done.\n\nAll 212 tests pass.' }, true);
+    cos.note({ t: 'update', runId: 'r2', project: 'web', packetId: '0002', title: 'Tokens', status: 'idle', text: 'Only internals.', answer: true }, false);
+    expect(cos.state().events.filter((e) => e.t === 'update').length).toBe(2);
+    cos.send('status?');
+    await waitFor(() => cos.state().status === 'idle' && adapter.calls.length === 2);
+    const prompt = adapter.calls[1].opts.prompt;
+    expect(prompt).toContain('<task-updates>');
+    expect(prompt).toContain('api/0007 "Fix race" (run r1) is ready for review: Done. All 212 tests pass.');
+    expect(prompt).not.toContain('Only internals'); // it already had that answer
+    expect(prompt.endsWith('status?')).toBe(true);
+    cos.send('again');
+    await waitFor(() => cos.state().status === 'idle' && adapter.calls.length === 3);
+    expect(adapter.calls[2].opts.prompt).toBe('again');
   });
 });

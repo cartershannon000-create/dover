@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AdapterRegistry } from '../src/adapters';
 import type { AgentAdapter, AgentRun, StartOpts } from '../src/adapters/types';
 import { McpServer } from '../src/daemon/mcp';
+import { CosRelay, TaskUpdate } from '../src/core/cosRelay';
 import { HarnessPaths } from '../src/core/paths';
 import { ProjectRegistry } from '../src/core/registry';
 import { AuditLog, StateStore } from '../src/core/state';
@@ -44,6 +45,7 @@ let registry: ProjectRegistry;
 let sup: Supervisor;
 let mcp: McpServer;
 let adapter: QuickAdapter;
+let relayed: { u: TaskUpdate; forCos: boolean }[] = [];
 let settings = { maxRunning: 4, maxPerProject: 2, maxResumeAttempts: 3 };
 
 async function call(method: string, params: unknown = {}, token = mcp.token) {
@@ -71,7 +73,11 @@ beforeEach(async () => {
   settings = { maxRunning: 4, maxPerProject: 2, maxResumeAttempts: 3 };
   const adapters = { claude: adapter, codex: adapter, cursor: adapter, copilot: adapter } as unknown as AdapterRegistry;
   sup = new Supervisor({ paths, registry, state: new StateStore(paths), audit: new AuditLog(paths), adapters, settings: () => settings });
-  mcp = new McpServer({ sup, registry, paths });
+  relayed = [];
+  const relay = new CosRelay({ runs: () => sup.runs(), projectName: (id) => registry.get(id)?.name ?? id, note: (u, forCos) => relayed.push({ u, forCos }) });
+  sup.on('event', (runId: string, ev: HarnessEventBody) => relay.onEvent(runId, ev));
+  sup.on('change', () => relay.onChange());
+  mcp = new McpServer({ sup, registry, paths, relay });
   await mcp.listen();
   await registry.add({ folder: makeRepo('api'), defaultAgent: 'claude', finishMode: 'local', permissionProfile: 'auto' });
 });
@@ -94,7 +100,7 @@ describe('MCP server for the Chief of Staff (WP-07)', () => {
     expect(note.status).toBe(202);
 
     const tools = (await call('tools/list')).body!.result.tools.map((t: { name: string }) => t.name);
-    expect(tools).toEqual(['list_reminders', 'add_reminder', 'add_focus_block', 'update_reminder', 'complete_reminder', 'remove_reminder', 'add_project', 'remove_project', 'list_projects', 'get_project_status', 'create_packet', 'dispatch', 'cancel', 'read_result', 'list_runs']);
+    expect(tools).toEqual(['list_reminders', 'add_reminder', 'add_focus_block', 'update_reminder', 'complete_reminder', 'remove_reminder', 'add_project', 'remove_project', 'list_projects', 'get_project_status', 'create_packet', 'dispatch', 'cancel', 'read_result', 'task_status', 'ask_task', 'list_runs']);
     expect((await call('nope')).body!.error.code).toBe(-32601);
   });
 
@@ -131,6 +137,24 @@ describe('MCP server for the Chief of Staff (WP-07)', () => {
     expect((await tool('read_result', { packet_id: 'api/0001' })).value).toMatch(/No result yet: the run is idle/);
     expect((await tool('cancel', { run_id: d.value.run_id })).value.state).toBe('cancelled');
     await waitFor(() => sup.get(d.value.run_id)?.status === 'cancelled');
+  });
+
+  it("passes a question to a task and returns its reply; says where a task is without its transcript (D34)", async () => {
+    await tool('create_packet', { project: 'api', title: 'Fix race', goal: 'a' });
+    const d = await tool('dispatch', { packet_id: 'api/0001' });
+    await waitFor(() => sup.get(d.value.run_id)?.status === 'idle');
+    expect(relayed.map((r) => r.u.status)).toEqual(['idle']); // it finished its first turn
+    const st = (await tool('task_status', { run_id: d.value.run_id })).value;
+    expect(st).toMatchObject({ state: 'idle', title: 'Fix race', last_reply: 'ok' });
+
+    const asked = (await tool('ask_task', { run_id: d.value.run_id, message: 'Did you touch the API?' })).value;
+    expect(asked).toMatchObject({ state: 'idle', reply: 'ok' });
+    expect(adapter.starts[1].prompt).toBe('[From the Chief of Staff] Did you touch the API?');
+    expect(relayed[1]).toMatchObject({ forCos: false, u: { answer: true } }); // the user sees it; the Chief of Staff has it
+
+    sup.cancel(d.value.run_id);
+    await waitFor(() => sup.get(d.value.run_id)?.status === 'cancelled');
+    expect((await tool('ask_task', { run_id: d.value.run_id, message: 'x' })).value.rejected).toMatch(/closed/);
   });
 
   it('refuses dispatch while paused and while a dependency is not done; queues over the cap', async () => {
@@ -170,7 +194,7 @@ describe('MCP server for the Chief of Staff (WP-07)', () => {
     await new Promise((r) => child.on('exit', r));
     const lines = out.trim().split('\n');
     expect(lines.length).toBe(1);
-    expect(JSON.parse(lines[0]).result.tools.length).toBe(15);
+    expect(JSON.parse(lines[0]).result.tools.length).toBe(17);
   });
 });
 

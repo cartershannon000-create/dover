@@ -151,7 +151,9 @@ export class ChatPanels implements vscode.WebviewViewProvider {
       }
       this.postChoices();
       this.refreshProjects();
-      this.postCos({ type: 'cosRuns', runs: this.cosRuns() });
+      // Every page, not only those showing the Chief of Staff: a task opened from its strip keeps the strip live (D34).
+      const cosRuns = this.cosRuns();
+      for (const surface of this.surfaces) surface.port.post({ type: 'cosRuns', runs: cosRuns } satisfies ToWebview);
     });
     sup.on('cos-event', (ev: HarnessEvent) => this.postCos({ type: 'cosEvent', ev }));
     sup.on('cos-state', (state: Omit<CosState, 'events'>) => this.postCos({ type: 'cosState', state }));

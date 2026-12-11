@@ -103,6 +103,11 @@ export type HarnessEventBody =
   | { t: 'turn_end'; reason: 'done' | 'error' | 'interrupted' }
   | { t: 'error'; message: string }
   | { t: 'stderr'; text: string }
+  /**
+   * Chief of Staff transcripts only (D34): one of its tasks moved on (finished a turn, needs
+   * approval, is ready for review, failed, merged). `text` is the task's own words: its last reply.
+   */
+  | { t: 'update'; runId: string; project: string; packetId: string; title: string; status: RunStatus; text?: string; /** It answered a question the Chief of Staff passed on. */ answer?: boolean }
   /** Any line the parser did not understand. Kept so nothing is lost when a CLI changes format (R1). */
   | { t: 'raw'; line: string };
 

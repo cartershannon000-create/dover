@@ -2,6 +2,7 @@ import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentAdapter, AgentRun, StartOpts } from '../adapters/types';
+import { TaskUpdate, updateLine } from './cosRelay';
 import { appendJsonl, ensureDir, readJson, readJsonl, writeFileAtomic, writeJsonAtomic } from './fsutil';
 import { HarnessPaths } from './paths';
 import { dayKey } from './week';
@@ -23,8 +24,10 @@ export interface CosState {
   events: HarnessEvent[];
   /** The last turn failed with this. */
   error?: string;
-  /** Intake messages (to-dos, issues) waiting for the current turn to end. */
+  /** Messages waiting for the current turn to end (to-dos, issues, and the user's own). */
   queued?: number;
+  /** The user's own messages among them, in order, so the chat can show them as queued (D34). */
+  pending?: string[];
 }
 
 interface CosFile {
@@ -56,7 +59,7 @@ export const COS_INSTRUCTIONS = `${MARKER}
 You are the user's chief of staff for software work across several projects. The user tells you what they want done; you turn it into work for coding agents, start it, keep track of it, and report back.
 
 ## How you work
-- You have everything your CLI can do (files, shell, web, the user's own MCP servers and skills) plus the Meta-Harness tools (\`list_projects\`, \`get_project_status\`, \`create_packet\`, \`dispatch\`, \`cancel\`, \`read_result\`, \`list_runs\`, \`add_project\`, \`remove_project\`, and the Reminders tools). Every registered project's folder is open to you.
+- You have everything your CLI can do (files, shell, web, the user's own MCP servers and skills) plus the Meta-Harness tools (\`list_projects\`, \`get_project_status\`, \`create_packet\`, \`dispatch\`, \`cancel\`, \`read_result\`, \`list_runs\`, \`task_status\`, \`ask_task\`, \`add_project\`, \`remove_project\`, and the Reminders tools). Every registered project's folder is open to you.
 - The user's Reminders pane is yours to keep. When they say "remind me…", "add an action item…", or give you a date for something they must do, add it with \`add_reminder\` (put the time in \`due\`, in words is fine) rather than only saying it. After you plan work, add the follow-ups only the user can do (reviews, decisions, merges) as reminders. Block time with \`add_focus_block\` when asked. Never remove the user's own to-dos; tick them off with \`complete_reminder\` only when they're clearly done. Ask before changing more than five at once.
 - Keep the workspace and its tasks current: \`add_project\` / \`remove_project\` when the user asks to start or stop tracking a repo, and \`cancel\` to close tasks that are no longer needed (never ones waiting on the user's review).
 - Use your own tools to look things up, read code, answer questions and do quick jobs the user asks you to do directly. For real changes to a project's code, prefer a packet and \`dispatch\`: the agent gets its own branch and worktree and the user reviews the diff before it merges. Edit a project's checkout yourself only when the user asks you to.
@@ -65,7 +68,10 @@ You are the user's chief of staff for software work across several projects. The
 - Write packets an agent with no other context can finish: a concrete goal, the context it needs, constraints, acceptance criteria it can check (tests, commands, behaviour), and likely files.
 - Create the packets, then dispatch them. Meta-Harness gives each run its own branch and worktree; over the concurrency cap a run waits in a queue, and that's fine.
 - If \`dispatch\` is refused because dispatch is paused, tell the user; don't retry.
-- When asked how things are going, use \`list_runs\` and \`read_result\` and answer from what they say.
+- When asked how things are going, use \`list_runs\`, \`task_status\` and \`read_result\` and answer from what they say.
+- You are the orchestrator; each task's agent holds its own context. Don't load a task's transcript or re-read its files to answer about it: ask it. \`ask_task\` passes the user's question (or a change of plan) to the task's agent and returns its reply; pass the reply on faithfully and briefly, quoting it where the wording matters.
+- Tasks run in the background while you keep talking with the user; take new requests for other projects at any time.
+- Your messages may start with \`<task-updates>\`: what your tasks did since your last turn (finished, need approval, ready for review, failed). The user has seen each one in the chat already, so mention only what matters for their message, and act on what needs you (for example dispatch a packet whose dependency just finished).
 - Messages that start with "Intent for" come from the user's to-do list or GitHub issues, not from the user typing to you. Plan and dispatch them without waiting for a go-ahead, and pass their intake tag (\`todo:…\`, \`issue:…\`) to \`create_packet\` so Meta-Harness can link the work back.
 
 ## How you answer
@@ -78,7 +84,9 @@ export class ChiefOfStaff extends EventEmitter {
   private status: CosStatus = 'idle';
   private error?: string;
   private seq = 0;
-  private inbox: string[] = [];
+  private inbox: { text: string; user: boolean }[] = [];
+  /** What the Chief of Staff's tasks did since its last turn, one line each (D34). */
+  private updates: string[] = [];
 
   constructor(private readonly deps: CosDeps) {
     super();
@@ -125,7 +133,7 @@ export class ChiefOfStaff extends EventEmitter {
     const f = this.file();
     const day = this.today();
     const sameDay = f?.day === day;
-    return { day, agent: this.deps.settings().agent, status: this.status, sessionId: sameDay ? f?.sessionId : undefined, events: this.events(day), error: this.error, queued: this.inbox.length };
+    return { day, agent: this.deps.settings().agent, status: this.status, sessionId: sameDay ? f?.sessionId : undefined, events: this.events(day), error: this.error, queued: this.inbox.length, pending: this.inbox.filter((m) => m.user).map((m) => m.text) };
   }
 
   /**
@@ -134,7 +142,7 @@ export class ChiefOfStaff extends EventEmitter {
    */
   intake(text: string): void {
     if (!text.trim()) return;
-    this.inbox.push(text.trim());
+    this.inbox.push({ text: text.trim(), user: false });
     this.drain();
   }
 
@@ -143,17 +151,21 @@ export class ChiefOfStaff extends EventEmitter {
     const next = this.inbox.shift();
     if (next === undefined) return;
     try {
-      this.send(next);
+      this.send(next.text);
     } catch (err) {
       this.fail((err as Error).message);
     }
   }
 
-  /** Send the user's message. One turn at a time: a message while it's answering is refused. */
+  /** Send the user's message. One turn at a time: a message while it's answering waits its turn (D34). */
   send(text: string): void {
     const msg = text.trim();
     if (!msg) return;
-    if (this.status === 'running') throw new Error('The Chief of Staff is still answering. Wait, or stop it first.');
+    if (this.status === 'running') {
+      this.inbox.push({ text: msg, user: true });
+      this.emit('state', this.state());
+      return;
+    }
     const { agent, model, name } = this.deps.settings();
     const adapter = this.deps.adapters[agent];
     if (!adapter?.capabilities.verified) throw new Error(`${adapter?.label ?? agent} can't be the Chief of Staff yet: its adapter isn't verified.`);
@@ -170,7 +182,10 @@ export class ChiefOfStaff extends EventEmitter {
     }
     const first = !f.sessionId;
     const called = name && name !== 'Chief of Staff' ? `(In Meta-Harness the user calls you "${name}"; answer to that name.)\n\n` : '';
-    const prompt = first ? this.primer() + called + msg : msg;
+    // Task news since the last turn, one line each: the tasks' own sessions hold the detail (D34).
+    const news = this.updates.length ? `<task-updates>\n${this.updates.map((u) => `- ${u}`).join('\n')}\n</task-updates>\n\n` : '';
+    this.updates = [];
+    const prompt = (first ? this.primer() + called : '') + news + msg;
     this.record({ t: 'text', role: 'user', text: msg });
     this.error = undefined;
     this.setStatus('running');
@@ -194,6 +209,16 @@ export class ChiefOfStaff extends EventEmitter {
       return;
     }
     void this.consume(this.live, f);
+  }
+
+  /**
+   * One of its tasks moved on (D34): shown in the thread, and, unless the Chief of Staff already
+   * has it (an answer returned to ask_task), told to it with its next message.
+   */
+  note(u: TaskUpdate, forCos: boolean): void {
+    this.record(u);
+    if (forCos) this.updates.push(updateLine(u));
+    if (this.updates.length > 40) this.updates.splice(0, this.updates.length - 40);
   }
 
   interrupt(): void {

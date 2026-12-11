@@ -7,12 +7,13 @@ import { ProjectRegistry } from '../core/registry';
 import { AuditLog, StateStore } from '../core/state';
 import { Supervisor } from '../core/supervisor';
 import { ChiefOfStaff } from '../core/cos';
+import { CosRelay } from '../core/cosRelay';
 import { ScheduleStore } from '../core/schedules';
 import { IssuePoller, apiFetcher, ghFetcher } from '../core/issues';
 import { Summarizer, askToolless } from '../core/summarizer';
 import { DailySummaries } from '../core/daily';
 import { TodoStore } from '../core/todos';
-import { AgentKind } from '../core/types';
+import { AgentKind, HarnessEvent } from '../core/types';
 import { DaemonSettings, daemonSocketPath, fileHash } from './protocol';
 import { McpServer } from './mcp';
 import { DaemonServer } from './server';
@@ -89,6 +90,15 @@ async function main(): Promise<void> {
     log,
   });
 
+  // Its line to its tasks (D34): updates into its thread, compact notes for its next turn, ask_task.
+  const relay = new CosRelay({
+    runs: () => sup.runs(),
+    projectName: (id) => registry.get(id)?.name ?? id,
+    note: (u, forCos) => cos.note(u, forCos),
+  });
+  sup.on('event', (runId: string, ev: HarnessEvent) => relay.onEvent(runId, ev));
+  sup.on('change', () => relay.onChange());
+
   const build = fileHash(__filename);
   let pollMinutes = 0;
   const server = new DaemonServer({
@@ -127,7 +137,7 @@ async function main(): Promise<void> {
   sup.recoverOnActivation();
 
   // The Chief of Staff's tools (spec §4.7): local only, new token every start.
-  const mcp = new McpServer({ sup, registry, paths, todos, changed: (what) => (server.notifyChanged(what), what === 'todos' && server.onTick()), log });
+  const mcp = new McpServer({ sup, registry, paths, todos, relay, changed: (what) => (server.notifyChanged(what), what === 'todos' && server.onTick()), log });
   try {
     await mcp.listen();
     mcpConfig = mcp.writeConfig();
